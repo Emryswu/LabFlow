@@ -145,7 +145,7 @@ test("api error parsing handles null or non-JSON bodies safely and formats fallb
   }
 });
 
-test("Modal closes on Escape and removes its listener on unmount; Toast sets live region roles", async (t) => {
+test("Modal closes on Escape (not while an IME is composing) and removes its listener on unmount; Toast sets live region roles", async (t) => {
   const { container, root, dom } = await mountDom(t);
   const { Modal, Toast } = loadComponent("components/ui.tsx");
 
@@ -163,6 +163,11 @@ test("Modal closes on Escape and removes its listener on unmount; Toast sets liv
     document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter" }));
   });
   assert.equal(closed, 0);
+  await act(async () => {
+    document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", isComposing: true }));
+    document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", keyCode: 229 }));
+  });
+  assert.equal(closed, 0, "Escape that cancels an IME candidate list must not close the dialog");
   await act(async () => {
     document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape" }));
   });

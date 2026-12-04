@@ -28,7 +28,9 @@ export function Modal({ title, subtitle, onClose, children }: { title: string; s
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCloseRef.current();
+      // An IME uses Escape to drop its candidate list; that must not close the dialog too.
+      // Safari reports isComposing=false on that keydown but keyCode 229.
+      if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) onCloseRef.current();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
