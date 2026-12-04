@@ -13,7 +13,7 @@ export type ReservationStatus =
   | "AWAITING_PAYMENT"
   | "PAID"
   | "REFUNDING";
-export type PaymentOrderStatus = "AWAITING_PAYMENT" | "PAID" | "REFUNDING" | "REFUNDED" | "CANCELLED" | "FAILED";
+export type PaymentOrderStatus = "AWAITING_PAYMENT" | "PAID" | "REFUND_DUE" | "PARTIALLY_REFUNDED" | "REFUNDED" | "CLOSED";
 export type WorkOrderCategory = "FAULT" | "PAYMENT_DISCREPANCY";
 export type WorkOrderPriority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
 export type WorkOrderStatus = "SUBMITTED" | "ASSIGNED" | "IN_PROGRESS" | "RESOLVED" | "CLOSED" | "CANCELLED";
