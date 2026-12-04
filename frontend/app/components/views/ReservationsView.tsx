@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { EquipmentCell, menuEntries, MoreMenu, StateBadge } from "../table";
 import { conflictSummary } from "../../lib/conflicts";
 import { formatClockMinutes, formatDate, indexById } from "../../lib/labels";
@@ -9,6 +9,16 @@ import { Icon } from "../icons";
 
 /** Tall hours when the day is short; a full 24-hour day shrinks so the week stays on screen. */
 const hourHeight = (hours: number) => Math.max(28, Math.min(44, Math.round(600 / hours)));
+
+/** Wall clock for the schedule's now-line and 7-day anchor; ticks every minute, not on unrelated re-renders like menuFor. */
+function useMinuteClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
 
 const kindLabels: Record<ScheduleBlock["kind"], string> = { pending: "待审批", occupied: "已占用", done: "已完成" };
 
@@ -106,9 +116,7 @@ export function ReservationsView({ user, reservations, scheduleReservations, equ
   const [menuFor, setMenuFor] = useState<number | null>(null);
   const equipmentList = useMemo(() => equipment?.content ?? [], [equipment]);
   const equipmentById = useMemo(() => indexById(equipmentList), [equipmentList]);
-  // Recompute the 7-day anchor when the schedule dataset refreshes, not on UI toggles like menuFor.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const scheduleNow = useMemo(() => new Date(), [scheduleReservations]);
+  const scheduleNow = useMinuteClock();
   return <div className="view-stack">
     <section className="toolbar">
       <select value={filter} onChange={(e) => onFilterChange(e.target.value)}>
