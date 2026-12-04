@@ -5,7 +5,8 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInThisContext } from "node:vm";
-import React from "react";
+import { JSDOM } from "jsdom";
+import React, { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
@@ -132,4 +133,34 @@ test("the week draws blocks with their kind and marks clashes", (t) => {
   assert.equal(html.match(/class="week-block block-pending block-conflict"/g)?.length, 1);
   assert.equal(html.match(/class="week-head/g)?.length, 7);
   assert.ok(html.includes("now-line"), "today's column shows the current time at 09:30");
+});
+
+test("the now-line keeps moving while the reservations view stays open", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: new Date("2026-10-19T09:30:00+08:00").getTime() });
+  const dom = new JSDOM("<div id='root'></div>", { url: "http://localhost/" });
+  const globals = { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true };
+  const previous = Object.fromEntries(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => {
+    await act(async () => root.unmount());
+    dom.window.close();
+    for (const key of Object.keys(globals)) {
+      if (previous[key]) Object.defineProperty(globalThis, key, previous[key]);
+      else delete globalThis[key];
+    }
+  });
+  const { ReservationsView } = load("components/views/ReservationsView.tsx");
+  const schedule = [reservation("2026-10-20T10:00:00", "2026-10-20T12:00:00", "APPROVED")];
+  await act(async () => {
+    root.render(React.createElement(ReservationsView, {
+      user: teacher, reservations: page([]), scheduleReservations: schedule, equipment,
+      filter: "", canApprove: true, onFilterChange() {}, onLoad() {}, onCreate() {}, onDecide() {}, onCancel() {}, onComplete() {},
+    }));
+  });
+  const lineTop = () => parseFloat(document.querySelector(".now-line").style.top);
+  const before = lineTop();
+  await act(async () => { t.mock.timers.tick(60 * 60_000); });
+  assert.ok(lineTop() > before, `now-line stayed at ${before}px an hour later`);
 });
