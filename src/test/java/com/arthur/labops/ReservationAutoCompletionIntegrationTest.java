@@ -39,9 +39,12 @@ import com.arthur.labops.equipment.EquipmentStatus;
 import com.arthur.labops.equipment.EquipmentStatusService;
 import com.arthur.labops.reservation.Reservation;
 import com.arthur.labops.reservation.ReservationPaymentGateway;
+import com.arthur.labops.reservation.ReservationPaymentTimeoutService;
 import com.arthur.labops.reservation.ReservationRepository;
 import com.arthur.labops.reservation.ReservationStatus;
 import com.arthur.labops.reservation.ReservationStatuses;
+import com.arthur.labops.reservation.expiry.ReservationCompletionService;
+import com.arthur.labops.reservation.expiry.ReservationExpirationService;
 import com.arthur.labops.reservation.expiry.ReservationExpiryCompensationJob;
 import com.arthur.labops.user.PlatformUser;
 import com.arthur.labops.user.PlatformUserRepository;
@@ -74,6 +77,9 @@ class ReservationAutoCompletionIntegrationTest {
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private ReservationExpiryCompensationJob compensationJob;
     @Autowired private RecordingEquipmentStatusService equipmentStatusService;
+    @Autowired private ReservationExpirationService expirationService;
+    @Autowired private ReservationPaymentTimeoutService paymentTimeoutService;
+    @Autowired private ReservationCompletionService completionService;
 
     @BeforeEach
     void closeEverythingOpen() {
@@ -160,6 +166,39 @@ class ReservationAutoCompletionIntegrationTest {
                 .as("a steady-state scan must not lock equipment whose only reservations are over or not started")
                 .doesNotContain(history.getId(), future.getId())
                 .contains(inUse.getId());
+    }
+
+    @Test
+    void scanWithACompletionBacklogLeavesHistoryOnlyEquipmentAlone() {
+        PlatformUser student = users.findByUsername("student").orElseThrow();
+        Instant now = Instant.now();
+        Equipment drainedFirst = newEquipment();
+        save(drainedFirst, student, now.minus(9, ChronoUnit.DAYS), now.minus(9, ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS),
+                Reservation::approve);
+        Equipment stillInBacklog = newEquipment();
+        save(stillInBacklog, student, now.minus(8, ChronoUnit.DAYS), now.minus(8, ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS),
+                Reservation::approve);
+        // One completion per scan, so the second ended reservation is still
+        // APPROVED when this scan picks the equipment to sync: a backlog right
+        // after deploy looks exactly like this, only thousands of rows long.
+        ReservationExpiryCompensationJob oneAtATime = new ReservationExpiryCompensationJob(
+                reservations, expirationService, paymentTimeoutService, completionService,
+                equipment, equipmentStatusService, 1);
+
+        equipmentStatusService.clearSynced();
+        oneAtATime.expireOverduePendingReservations();
+
+        assertThat(reservations.findById(stillInBacklogReservation(stillInBacklog)).orElseThrow().getStatus())
+                .isEqualTo(ReservationStatus.APPROVED);
+        assertThat(equipmentStatusService.synced())
+                .as("equipment whose only confirmed reservation is over must not be locked while the backlog drains")
+                .doesNotContain(stillInBacklog.getId());
+    }
+
+    private Long stillInBacklogReservation(Equipment target) {
+        return reservations.findAll().stream()
+                .filter(reservation -> reservation.getEquipment().getId().equals(target.getId()))
+                .findFirst().orElseThrow().getId();
     }
 
     static Stream<ReservationStatus> occupiedStatuses() {

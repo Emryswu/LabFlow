@@ -97,18 +97,19 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
             Instant from, Instant to, Collection<ReservationStatus> statuses);
 
     /**
-     * Equipment whose confirmed reservation has already started. Once ended
-     * reservations are completed by the compensation scan, these are exactly the
-     * slots in progress right now, so the set stays small however long the
-     * history gets.
+     * Equipment with a confirmed slot in progress right now. The end bound keeps
+     * history out even while a backlog of ended but not yet completed
+     * reservations is still being drained; equipment left showing IN_USE by such
+     * a slot is found by the separate IN_USE scan.
      */
     @Query("""
             select distinct reservation.equipment.id from Reservation reservation
             where reservation.status in :statuses
               and reservation.startTime <= :now
+              and reservation.endTime > :now
             order by reservation.equipment.id
             """)
-    java.util.List<Long> findEquipmentIdsWithStartedReservationsInStatus(
+    java.util.List<Long> findEquipmentIdsWithReservationsInProgress(
             @Param("statuses") Collection<ReservationStatus> statuses,
             @Param("now") Instant now);
 

@@ -88,12 +88,12 @@ public class ReservationExpiryCompensationJob {
             }
         }
 
-        // Only equipment whose status can change: a confirmed slot has started
+        // Only equipment whose status can change: a confirmed slot is in progress
         // (should be IN_USE), or it is IN_USE and its slot may have closed. Syncing
         // every device with any confirmed reservation took a row lock per device on
         // every scan and grew with history.
         TreeSet<Long> equipmentIds = new TreeSet<>(
-                reservationRepository.findEquipmentIdsWithStartedReservationsInStatus(
+                reservationRepository.findEquipmentIdsWithReservationsInProgress(
                         ReservationStatuses.CONFIRMED, now));
         equipmentIds.addAll(equipmentRepository.findIdsByStatus(EquipmentStatus.IN_USE));
         for (Long equipmentId : equipmentIds) {
