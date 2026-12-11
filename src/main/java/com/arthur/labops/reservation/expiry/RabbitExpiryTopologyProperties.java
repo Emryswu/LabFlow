@@ -16,7 +16,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class RabbitExpiryTopologyProperties {
 
     public static final String DEFAULT_DELAY_QUEUE_PREFIX = "labops.reservation.expiry.delay.";
-    public static final String DEFAULT_PAYMENT_DELAY_QUEUE_PREFIX = "labops.reservation.payment.delay.";
     public static final String DEFAULT_EXPIRY_EXCHANGE = "labops.reservation.expiry.exchange";
     public static final String DEFAULT_EXPIRY_QUEUE = "labops.reservation.expiry.queue";
     public static final String DEFAULT_EXPIRY_ROUTING_KEY = "reservation.expire";
@@ -31,7 +30,6 @@ public class RabbitExpiryTopologyProperties {
             100L, 500L, 1_000L, 5_000L, 15_000L, 60_000L, 300_000L, 900_000L, 3_600_000L);
 
     private String delayQueuePrefix = DEFAULT_DELAY_QUEUE_PREFIX;
-    private String paymentDelayQueuePrefix = DEFAULT_PAYMENT_DELAY_QUEUE_PREFIX;
     private String expiryExchange = DEFAULT_EXPIRY_EXCHANGE;
     private String expiryQueue = DEFAULT_EXPIRY_QUEUE;
     private String expiryRoutingKey = DEFAULT_EXPIRY_ROUTING_KEY;
@@ -43,14 +41,6 @@ public class RabbitExpiryTopologyProperties {
 
     public void setDelayQueuePrefix(String delayQueuePrefix) {
         this.delayQueuePrefix = delayQueuePrefix;
-    }
-
-    public String getPaymentDelayQueuePrefix() {
-        return paymentDelayQueuePrefix;
-    }
-
-    public void setPaymentDelayQueuePrefix(String paymentDelayQueuePrefix) {
-        this.paymentDelayQueuePrefix = paymentDelayQueuePrefix;
     }
 
     public String getExpiryExchange() {
@@ -104,20 +94,6 @@ public class RabbitExpiryTopologyProperties {
             }
         }
         return selected;
-    }
-
-    @Deprecated
-    public String delayQueueName(long reservationId, long expiresAtEpochMs) {
-        return delayQueueName(ReservationDeadlineKind.APPROVAL, reservationId, expiresAtEpochMs);
-    }
-
-    /**
-     * @deprecated Replaced by O(1) time-bucketed shared delay queues ({@link #bucketQueueName(long)}).
-     */
-    @Deprecated
-    public String delayQueueName(ReservationDeadlineKind kind, long reservationId, long deadlineEpochMs) {
-        String prefix = kind == ReservationDeadlineKind.PAYMENT ? paymentDelayQueuePrefix : delayQueuePrefix;
-        return prefix + reservationId + "." + deadlineEpochMs;
     }
 
     private static List<Long> normalizeBuckets(List<Long> raw) {

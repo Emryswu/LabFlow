@@ -127,24 +127,6 @@ public class Equipment {
         updatedAt = Instant.now();
     }
 
-    public void markAvailable() {
-        if (status != EquipmentStatus.RETIRED) {
-            status = EquipmentStatus.AVAILABLE;
-            updatedAt = Instant.now();
-        }
-    }
-
-    public void markInUse() {
-        if (status == EquipmentStatus.RETIRED) {
-            throw new IllegalStateException("已退役设备不能进入使用中状态");
-        }
-        if (status == EquipmentStatus.MAINTENANCE) {
-            throw new IllegalStateException("维护中设备不能进入使用中状态");
-        }
-        status = EquipmentStatus.IN_USE;
-        updatedAt = Instant.now();
-    }
-
     /** Called by {@link EquipmentStatusService}; a retired equipment is never overwritten. */
     public void forceStatus(EquipmentStatus next) {
         if (status == EquipmentStatus.RETIRED) {

@@ -19,8 +19,6 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, Long
 
     Optional<PaymentOrder> findByOrderNo(String orderNo);
 
-    Optional<PaymentOrder> findByReservationId(Long reservationId);
-
     @Query("""
             select paymentOrder.reservationId as reservationId,
                    paymentOrder.equipmentId as equipmentId

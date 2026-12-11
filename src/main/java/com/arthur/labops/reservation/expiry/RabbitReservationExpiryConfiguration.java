@@ -32,22 +32,9 @@ import org.springframework.context.annotation.Configuration;
 @ConditionalOnProperty(name = "labops.reservation-expiry.mode", havingValue = "rabbit")
 public class RabbitReservationExpiryConfiguration {
 
-    // Kept for log/assert compatibility with older docs and verify scripts.
-    public static final String DELAY_QUEUE_PREFIX = RabbitExpiryTopologyProperties.DEFAULT_DELAY_QUEUE_PREFIX;
     public static final String LEGACY_SHARED_DELAY_QUEUE = RabbitExpiryTopologyProperties.LEGACY_SHARED_DELAY_QUEUE;
-    public static final String LEGACY_DELAY_EXCHANGE = RabbitExpiryTopologyProperties.LEGACY_DELAY_EXCHANGE;
     public static final String EXPIRY_EXCHANGE = RabbitExpiryTopologyProperties.DEFAULT_EXPIRY_EXCHANGE;
-    public static final String EXPIRY_QUEUE = RabbitExpiryTopologyProperties.DEFAULT_EXPIRY_QUEUE;
     public static final String EXPIRY_ROUTING_KEY = RabbitExpiryTopologyProperties.DEFAULT_EXPIRY_ROUTING_KEY;
-
-    public static String bucketQueueName(long bucketMs) {
-        return RabbitExpiryTopologyProperties.DEFAULT_DELAY_QUEUE_PREFIX + "bucket." + bucketMs + "ms";
-    }
-
-    @Deprecated
-    public static String delayQueueName(long reservationId, long expiresAtEpochMs) {
-        return RabbitExpiryTopologyProperties.DEFAULT_DELAY_QUEUE_PREFIX + reservationId + "." + expiresAtEpochMs;
-    }
 
     @Bean
     DirectExchange reservationExpiryExchange(RabbitExpiryTopologyProperties topology) {
