@@ -40,6 +40,7 @@ import com.arthur.labops.reservation.ReservationPaymentTimeoutService;
 import com.arthur.labops.reservation.ReservationStatus;
 import com.arthur.labops.reservation.ReservationStatuses;
 import com.arthur.labops.reservation.expiry.ReservationDeadlineKind;
+import com.arthur.labops.reservation.expiry.ReservationCompletionService;
 import com.arthur.labops.reservation.expiry.ReservationExpiryCompensationJob;
 import com.arthur.labops.reservation.expiry.ReservationExpiryScheduler;
 import com.arthur.labops.reservation.expiry.ReservationExpirationService;
@@ -68,6 +69,9 @@ class ReservationPaymentCompensationIntegrationTest {
     @Autowired private ReservationPaymentTimeoutService paymentTimeoutService;
     @Autowired private ReservationExpirationService expirationService;
     @Autowired private EquipmentStatusService equipmentStatusService;
+
+    @Autowired
+    private ReservationCompletionService completionService;
     @Autowired private AuditLogService auditLogService;
     @Autowired private ReservationPaymentGateway paymentGateway;
 
@@ -170,7 +174,8 @@ class ReservationPaymentCompensationIntegrationTest {
         };
 
         new ReservationExpiryCompensationJob(
-                reservationRepository, expirationService, failing, equipmentStatusService)
+                reservationRepository, expirationService, failing,
+                completionService, equipmentRepository, equipmentStatusService, 500)
                 .expireOverduePendingReservations();
 
         assertThat(reservationRepository.findById(first.getId()).orElseThrow().getStatus())

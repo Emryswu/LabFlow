@@ -21,6 +21,9 @@ public interface EquipmentRepository extends JpaRepository<Equipment, Long>, Jpa
 
     long countByStatus(EquipmentStatus status);
 
+    @Query("select equipment.id from Equipment equipment where equipment.status = :status order by equipment.id")
+    List<Long> findIdsByStatus(@Param("status") EquipmentStatus status);
+
     /** Every category in use, retired equipment included, independent of any list filter or page. */
     @Query("select distinct equipment.category from Equipment equipment order by equipment.category")
     List<String> findDistinctCategories();

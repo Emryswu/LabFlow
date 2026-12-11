@@ -3,6 +3,7 @@ package com.arthur.labops.reservation;
 import java.time.Instant;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,7 +41,10 @@ public class ReservationPaymentTimeoutService {
         this.paymentGateway = paymentGateway;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    // READ_COMMITTED: the routing read above the equipment lock would otherwise
+    // pin an InnoDB REPEATABLE READ snapshot, and sync() would then miss a
+    // reservation confirmed by whoever held the lock while this one waited.
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
     public boolean closeIfPaymentWindowElapsed(Long reservationId) {
         Long equipmentId = reservationRepository.findEquipmentIdById(reservationId).orElse(null);
         if (equipmentId == null) {

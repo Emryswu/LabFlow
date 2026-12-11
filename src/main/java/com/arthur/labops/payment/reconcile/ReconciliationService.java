@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -51,6 +52,9 @@ public class ReconciliationService {
 
     private static final Logger log = LoggerFactory.getLogger(ReconciliationService.class);
 
+    /** Keeps each {@code in (...)} list well below what any database caps a statement at. */
+    static final int ORDER_LOOKUP_BATCH_SIZE = 500;
+
     private static final Set<PaymentOrderStatus> UNSETTLED_STATUSES =
             Set.of(PaymentOrderStatus.AWAITING_PAYMENT, PaymentOrderStatus.CLOSED);
 
@@ -79,6 +83,8 @@ public class ReconciliationService {
 
         Set<String> orderNos = new LinkedHashSet<>(channelNetByOrder.keySet());
         orderNos.addAll(localNetByOrder.keySet());
+        Map<String, PaymentOrder> settledOrders = loadOrdersWhoseAmountsAgree(
+                orderNos, channelNetByOrder, localNetByOrder);
 
         List<ReconciliationDiscrepancy> discrepancies = new ArrayList<>();
         for (String orderNo : orderNos) {
@@ -86,7 +92,8 @@ public class ReconciliationService {
                     settlementDate,
                     orderNo,
                     channelNetByOrder.getOrDefault(orderNo, 0L),
-                    localNetByOrder.getOrDefault(orderNo, 0L));
+                    localNetByOrder.getOrDefault(orderNo, 0L),
+                    settledOrders.get(orderNo));
             if (discrepancy != null) {
                 discrepancies.add(discrepancy);
             }
@@ -112,8 +119,34 @@ public class ReconciliationService {
         return new ReconciliationReport(settlementDate, orderNos.size(), List.copyOf(discrepancies), tickets);
     }
 
+    /**
+     * Only an order whose two sides agree on a positive amount needs its own row
+     * read, to check its status. Those rows are fetched in a few {@code in (...)}
+     * queries up front, so a day with thousands of orders costs a handful of
+     * statements instead of one per order.
+     */
+    private Map<String, PaymentOrder> loadOrdersWhoseAmountsAgree(Set<String> orderNos,
+                                                                  Map<String, Long> channelNetByOrder,
+                                                                  Map<String, Long> localNetByOrder) {
+        List<String> wanted = new ArrayList<>();
+        for (String orderNo : orderNos) {
+            long channelNet = channelNetByOrder.getOrDefault(orderNo, 0L);
+            if (channelNet > 0L && channelNet == localNetByOrder.getOrDefault(orderNo, 0L)) {
+                wanted.add(orderNo);
+            }
+        }
+        Map<String, PaymentOrder> byOrderNo = new HashMap<>();
+        for (int from = 0; from < wanted.size(); from += ORDER_LOOKUP_BATCH_SIZE) {
+            List<String> batch = wanted.subList(from, Math.min(from + ORDER_LOOKUP_BATCH_SIZE, wanted.size()));
+            for (PaymentOrder order : orderRepository.findAllByOrderNoIn(batch)) {
+                byOrderNo.put(order.getOrderNo(), order);
+            }
+        }
+        return byOrderNo;
+    }
+
     private ReconciliationDiscrepancy compare(LocalDate settlementDate, String orderNo,
-                                              long channelNet, long localNet) {
+                                              long channelNet, long localNet, PaymentOrder order) {
         if (channelNet != localNet) {
             DiscrepancyType type;
             String detail;
@@ -134,7 +167,6 @@ public class ReconciliationService {
         // Amounts agree, so the money itself is fine. The order's own state can
         // still contradict them: a ledger row written while the fold-up onto the
         // order failed leaves an order insisting it was never paid.
-        PaymentOrder order = orderRepository.findByOrderNo(orderNo).orElse(null);
         if (order != null && channelNet > 0L && UNSETTLED_STATUSES.contains(order.getStatus())) {
             return new ReconciliationDiscrepancy(
                     settlementDate, orderNo, DiscrepancyType.STATUS_MISMATCH, channelNet, localNet,

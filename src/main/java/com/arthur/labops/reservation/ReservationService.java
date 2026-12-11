@@ -276,8 +276,13 @@ public class ReservationService {
         ensureCancellableBy(reservation, actor);
 
         Long equipmentId = reservation.getEquipment().getId();
-        ReservationClosure closure = closureService.close(reservation);
+        Instant now = Instant.now();
+        ReservationClosure closure = closureService.close(reservation, now);
         if (closure == ReservationClosure.NOT_CLOSEABLE) {
+            if (reservation.isConfirmedAndEnded(now)) {
+                throw new BusinessException(
+                        "RESERVATION_SLOT_ENDED", "预约时段已结束，不能取消或退款", HttpStatus.CONFLICT);
+            }
             throw new BusinessException(
                     "RESERVATION_NOT_CANCELLABLE", "当前预约状态不能取消", HttpStatus.CONFLICT);
         }
