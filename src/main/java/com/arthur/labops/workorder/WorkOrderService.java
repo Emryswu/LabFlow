@@ -1,15 +1,12 @@
 package com.arthur.labops.workorder;
 
 import java.time.Instant;
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,14 +16,6 @@ import com.arthur.labops.equipment.Equipment;
 import com.arthur.labops.equipment.EquipmentRepository;
 import com.arthur.labops.equipment.EquipmentStatus;
 import com.arthur.labops.equipment.EquipmentStatusService;
-import com.arthur.labops.payment.PaymentIdempotency;
-import com.arthur.labops.payment.PaymentOrder;
-import com.arthur.labops.payment.PaymentOrderRepository;
-import com.arthur.labops.payment.PaymentRequest;
-import com.arthur.labops.payment.PaymentRequestRepository;
-import com.arthur.labops.payment.PaymentRequestStatus;
-import com.arthur.labops.payment.PaymentTransactionType;
-import com.arthur.labops.payment.reconcile.PaymentDiscrepancyTicketService;
 import com.arthur.labops.reservation.Reservation;
 import com.arthur.labops.reservation.ReservationClosure;
 import com.arthur.labops.reservation.ReservationClosureService;
@@ -38,6 +27,16 @@ import com.arthur.labops.user.PlatformUser;
 import com.arthur.labops.user.PlatformUserRepository;
 import com.arthur.labops.user.UserRole;
 
+/**
+ * Fault reports and their repair workflow, plus the admin-only workflow for
+ * payment-discrepancy tickets that share the same table.
+ *
+ * <p>A fault report from a teacher or admin takes the equipment offline at once
+ * and cancels (refunding where paid) every open reservation on it. A student's
+ * report only cancels that student's own reservations. Assigning or claiming an
+ * order also takes the equipment offline; closing or cancelling it lets
+ * {@link EquipmentStatusService#sync} bring the equipment back.
+ */
 @Service
 public class WorkOrderService {
 
@@ -50,59 +49,37 @@ public class WorkOrderService {
      */
     private static final Set<ReservationStatus> OPEN_RESERVATIONS = ReservationStatuses.OPEN;
 
-    private static final Map<WorkOrderStatus, Set<WorkOrderStatus>> ALLOWED_TRANSITIONS = Map.of(
-            WorkOrderStatus.SUBMITTED, EnumSet.of(WorkOrderStatus.ASSIGNED, WorkOrderStatus.CANCELLED),
-            WorkOrderStatus.ASSIGNED, EnumSet.of(WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.CANCELLED),
-            WorkOrderStatus.IN_PROGRESS, EnumSet.of(WorkOrderStatus.RESOLVED),
-            WorkOrderStatus.RESOLVED, EnumSet.of(WorkOrderStatus.CLOSED, WorkOrderStatus.IN_PROGRESS),
-            WorkOrderStatus.CLOSED, EnumSet.noneOf(WorkOrderStatus.class),
-            WorkOrderStatus.CANCELLED, EnumSet.noneOf(WorkOrderStatus.class));
-
-    /**
-     * Accounting discrepancies share the table, not the repair workflow. They are
-     * admin-only and never get an equipment technician assignee, because assigning
-     * a normal repair ticket is also the operation that takes equipment offline.
-     */
-    private static final Map<WorkOrderStatus, Set<WorkOrderStatus>> PAYMENT_DISCREPANCY_TRANSITIONS = Map.of(
-            WorkOrderStatus.SUBMITTED, EnumSet.of(WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.CANCELLED),
-            WorkOrderStatus.ASSIGNED, EnumSet.noneOf(WorkOrderStatus.class),
-            WorkOrderStatus.IN_PROGRESS, EnumSet.of(WorkOrderStatus.RESOLVED, WorkOrderStatus.CANCELLED),
-            WorkOrderStatus.RESOLVED, EnumSet.of(WorkOrderStatus.CLOSED, WorkOrderStatus.IN_PROGRESS),
-            WorkOrderStatus.CLOSED, EnumSet.noneOf(WorkOrderStatus.class),
-            WorkOrderStatus.CANCELLED, EnumSet.noneOf(WorkOrderStatus.class));
-
     private final EquipmentRepository equipmentRepository;
     private final FaultWorkOrderRepository workOrderRepository;
     private final ReservationRepository reservationRepository;
-    private final PaymentOrderRepository paymentOrderRepository;
-    private final PaymentRequestRepository paymentRequestRepository;
     private final PlatformUserRepository userRepository;
     private final CurrentUserService currentUserService;
     private final AuditLogService auditLogService;
     private final EquipmentStatusService equipmentStatusService;
     private final ReservationClosureService closureService;
+    private final DiscrepancyRefundSettler discrepancyRefundSettler;
 
     public WorkOrderService(EquipmentRepository equipmentRepository,
                             FaultWorkOrderRepository workOrderRepository,
                             ReservationRepository reservationRepository,
-                            PaymentOrderRepository paymentOrderRepository,
-                            PaymentRequestRepository paymentRequestRepository,
                             PlatformUserRepository userRepository,
                             CurrentUserService currentUserService,
                             AuditLogService auditLogService,
                             EquipmentStatusService equipmentStatusService,
-                            ReservationClosureService closureService) {
+                            ReservationClosureService closureService,
+                            DiscrepancyRefundSettler discrepancyRefundSettler) {
         this.equipmentRepository = equipmentRepository;
         this.workOrderRepository = workOrderRepository;
         this.reservationRepository = reservationRepository;
-        this.paymentOrderRepository = paymentOrderRepository;
-        this.paymentRequestRepository = paymentRequestRepository;
         this.userRepository = userRepository;
         this.currentUserService = currentUserService;
         this.auditLogService = auditLogService;
         this.equipmentStatusService = equipmentStatusService;
         this.closureService = closureService;
+        this.discrepancyRefundSettler = discrepancyRefundSettler;
     }
+
+    // ---------------------------------------------------------------- report a fault
 
     @Transactional
     public WorkOrderResponse create(CreateWorkOrderRequest request) {
@@ -120,50 +97,6 @@ public class WorkOrderService {
         return WorkOrderResponse.from(saved);
     }
 
-    /**
-     * A technician takes a SUBMITTED fault order for themselves. The row lock
-     * makes it atomic: when two technicians claim at once, the second gets 409.
-     */
-    @Transactional
-    public WorkOrderResponse claim(Long id) {
-        PlatformUser actor = requireClaimingTechnician();
-        LockedWorkOrder locked = lockEquipmentAndWorkOrder(id);
-        ensureClaimableFaultOrder(locked.workOrder());
-
-        assignWorkOrder(locked.workOrder(), locked.equipment(), actor.getId(), actor);
-        auditLogService.record(actor, "WORK_ORDER_CLAIMED", "WORK_ORDER", locked.workOrder().getId(),
-                "维修员主动接单");
-        return WorkOrderResponse.from(locked.workOrder());
-    }
-
-    @Transactional
-    public WorkOrderResponse transition(Long id, TransitionWorkOrderRequest request) {
-        PlatformUser actor = currentUserService.getRequiredUser();
-        LockedWorkOrder locked = lockEquipmentAndWorkOrder(id);
-        Equipment equipment = locked.equipment();
-        FaultWorkOrder workOrder = locked.workOrder();
-
-        WorkOrderStatus current = workOrder.getStatus();
-        WorkOrderStatus target = request.targetStatus();
-        if (workOrder.getCategory() == WorkOrderCategory.PAYMENT_DISCREPANCY) {
-            return transitionPaymentDiscrepancy(actor, equipment, workOrder, current, target, request.assigneeId());
-        }
-
-        applyStandardTransition(actor, equipment, workOrder, current, target, request.assigneeId());
-        syncEquipmentIfClosed(target, equipment.getId());
-        auditLogService.record(actor, "WORK_ORDER_" + target.name(), "WORK_ORDER", workOrder.getId(),
-                "工单从 " + current + " 流转到 " + target);
-        return WorkOrderResponse.from(workOrder);
-    }
-
-    @Transactional(readOnly = true)
-    public Page<WorkOrderResponse> findAll(WorkOrderStatus status, WorkOrderPriority priority,
-                                           Long equipmentId, Pageable pageable) {
-        PlatformUser actor = currentUserService.getRequiredUser();
-        Specification<FaultWorkOrder> specification = buildQuerySpecification(status, priority, equipmentId, actor);
-        return workOrderRepository.findAll(specification, pageable).map(WorkOrderResponse::from);
-    }
-
     private Equipment lockReportableEquipment(Long equipmentId) {
         Equipment equipment = equipmentRepository.findByIdForUpdate(equipmentId)
                 .orElseThrow(() -> BusinessException.notFound("EQUIPMENT_NOT_FOUND", "设备不存在"));
@@ -175,6 +108,10 @@ public class WorkOrderService {
             throw BusinessException.conflict("ACTIVE_WORK_ORDER_EXISTS", "该设备已有未关闭的故障工单");
         }
         return equipment;
+    }
+
+    private static boolean isPrivilegedReporter(PlatformUser actor) {
+        return actor.getRole() == UserRole.ADMIN || actor.getRole() == UserRole.TEACHER;
     }
 
     private FaultWorkOrder saveWorkOrder(Equipment equipment, PlatformUser reporter,
@@ -201,6 +138,24 @@ public class WorkOrderService {
                 : detail;
     }
 
+    // ---------------------------------------------------------------- claim
+
+    /**
+     * A technician takes a SUBMITTED fault order for themselves. The row lock
+     * makes it atomic: when two technicians claim at once, the second gets 409.
+     */
+    @Transactional
+    public WorkOrderResponse claim(Long id) {
+        PlatformUser actor = requireClaimingTechnician();
+        LockedWorkOrder locked = lockEquipmentAndWorkOrder(id);
+        ensureClaimableFaultOrder(locked.workOrder());
+
+        assignWorkOrder(locked.workOrder(), locked.equipment(), actor.getId(), actor);
+        auditLogService.record(actor, "WORK_ORDER_CLAIMED", "WORK_ORDER", locked.workOrder().getId(),
+                "维修员主动接单");
+        return WorkOrderResponse.from(locked.workOrder());
+    }
+
     private PlatformUser requireClaimingTechnician() {
         PlatformUser actor = currentUserService.getRequiredUser();
         if (actor.getRole() != UserRole.TECHNICIAN) {
@@ -222,9 +177,31 @@ public class WorkOrderService {
         }
     }
 
+    // ---------------------------------------------------------------- move along the workflow
+
+    @Transactional
+    public WorkOrderResponse transition(Long id, TransitionWorkOrderRequest request) {
+        PlatformUser actor = currentUserService.getRequiredUser();
+        LockedWorkOrder locked = lockEquipmentAndWorkOrder(id);
+        Equipment equipment = locked.equipment();
+        FaultWorkOrder workOrder = locked.workOrder();
+
+        WorkOrderStatus current = workOrder.getStatus();
+        WorkOrderStatus target = request.targetStatus();
+        if (workOrder.getCategory() == WorkOrderCategory.PAYMENT_DISCREPANCY) {
+            return transitionPaymentDiscrepancy(actor, equipment, workOrder, current, target, request.assigneeId());
+        }
+
+        applyStandardTransition(actor, equipment, workOrder, current, target, request.assigneeId());
+        syncEquipmentIfClosed(target, equipment.getId());
+        auditLogService.record(actor, "WORK_ORDER_" + target.name(), "WORK_ORDER", workOrder.getId(),
+                "工单从 " + current + " 流转到 " + target);
+        return WorkOrderResponse.from(workOrder);
+    }
+
     private void applyStandardTransition(PlatformUser actor, Equipment equipment, FaultWorkOrder workOrder,
                                          WorkOrderStatus current, WorkOrderStatus target, Long requestedAssigneeId) {
-        if (!ALLOWED_TRANSITIONS.get(current).contains(target)) {
+        if (!WorkOrderTransitions.faultAllows(current, target)) {
             throw BusinessException.conflict(
                     "INVALID_WORK_ORDER_TRANSITION", "工单不能从 " + current + " 流转到 " + target);
         }
@@ -235,113 +212,6 @@ public class WorkOrderService {
         } else {
             workOrder.transitionTo(target);
         }
-    }
-
-    private void syncEquipmentIfClosed(WorkOrderStatus target, Long equipmentId) {
-        if (target == WorkOrderStatus.CLOSED || target == WorkOrderStatus.CANCELLED) {
-            workOrderRepository.flush();
-            equipmentStatusService.sync(equipmentId);
-        }
-    }
-
-    private static Specification<FaultWorkOrder> buildQuerySpecification(WorkOrderStatus status,
-                                                                         WorkOrderPriority priority,
-                                                                         Long equipmentId,
-                                                                         PlatformUser actor) {
-        Specification<FaultWorkOrder> specification = (root, query, builder) -> builder.conjunction();
-        if (status != null) {
-            specification = specification.and((root, query, builder) -> builder.equal(root.get("status"), status));
-        }
-        if (priority != null) {
-            specification = specification.and((root, query, builder) -> builder.equal(root.get("priority"), priority));
-        }
-        if (equipmentId != null) {
-            specification = specification.and((root, query, builder) ->
-                    builder.equal(root.get("equipment").get("id"), equipmentId));
-        }
-        return scopeByRole(specification, actor);
-    }
-
-    private static Specification<FaultWorkOrder> scopeByRole(Specification<FaultWorkOrder> specification,
-                                                             PlatformUser actor) {
-        if (actor.getRole() == UserRole.TECHNICIAN) {
-            return specification.and(WorkOrderSpecifications.visibleToTechnician(actor.getId()));
-        }
-        if (actor.getRole() == UserRole.ADMIN) {
-            return specification;
-        }
-        Specification<FaultWorkOrder> faultOnly = specification.and((root, query, builder) ->
-                builder.equal(root.get("category"), WorkOrderCategory.FAULT));
-        if (actor.getRole() == UserRole.STUDENT) {
-            return faultOnly.and((root, query, builder) ->
-                    builder.equal(root.get("reporterId"), actor.getId()));
-        }
-        return faultOnly;
-    }
-
-    private WorkOrderResponse transitionPaymentDiscrepancy(PlatformUser actor,
-                                                           Equipment equipment,
-                                                           FaultWorkOrder workOrder,
-                                                           WorkOrderStatus current,
-                                                           WorkOrderStatus target,
-                                                           Long requestedAssigneeId) {
-        ensureDiscrepancyTransitionAllowed(actor, current, target, requestedAssigneeId);
-        workOrder.transitionTo(target);
-        if (target == WorkOrderStatus.CLOSED) {
-            settleRefundingReservationIfApplicable(actor, equipment, workOrder);
-        }
-        auditLogService.record(actor, "WORK_ORDER_" + target.name(), "WORK_ORDER", workOrder.getId(),
-                "对账差异工单从 " + current + " 流转到 " + target);
-        return WorkOrderResponse.from(workOrder);
-    }
-
-    private static void ensureDiscrepancyTransitionAllowed(PlatformUser actor, WorkOrderStatus current,
-                                                      WorkOrderStatus target, Long requestedAssigneeId) {
-        if (actor.getRole() != UserRole.ADMIN) {
-            throw BusinessException.forbidden("WORK_ORDER_CATEGORY_FORBIDDEN", "对账差异工单仅由管理员处理");
-        }
-        if (requestedAssigneeId != null) {
-            throw BusinessException.badRequest(
-                    "PAYMENT_DISCREPANCY_ASSIGNEE_FORBIDDEN", "对账差异工单不进入维修员派单流程");
-        }
-        if (!PAYMENT_DISCREPANCY_TRANSITIONS.get(current).contains(target)) {
-            throw BusinessException.conflict(
-                    "INVALID_WORK_ORDER_TRANSITION", "对账差异工单不能从 " + current + " 流转到 " + target);
-        }
-    }
-
-    private void settleRefundingReservationIfApplicable(PlatformUser actor, Equipment equipment, FaultWorkOrder workOrder) {
-        PaymentRequest haltedRefund = findHaltedCancellationRefund(workOrder);
-        if (haltedRefund == null) {
-            return;
-        }
-        PaymentOrder order = paymentOrderRepository.findByOrderNo(haltedRefund.getOrderNo()).orElse(null);
-        if (order == null || !Objects.equals(order.getEquipmentId(), equipment.getId())) {
-            return;
-        }
-        Reservation reservation = reservationRepository.findByIdForUpdate(order.getReservationId()).orElse(null);
-        if (reservation != null && reservation.getStatus() == ReservationStatus.REFUNDING) {
-            reservation.completeRefund();
-            auditLogService.record(actor, "RESERVATION_CANCELLED", "RESERVATION", reservation.getId(),
-                    "差账工单 #" + workOrder.getId() + " 已关闭，退款核销完成");
-        }
-    }
-
-    private PaymentRequest findHaltedCancellationRefund(FaultWorkOrder workOrder) {
-        String key = workOrder.getDiscrepancyKey();
-        if (key == null || !key.startsWith(PaymentDiscrepancyTicketService.OUTBOUND_KEY_PREFIX)) {
-            return null;
-        }
-        String idempotencyKey = key.substring(PaymentDiscrepancyTicketService.OUTBOUND_KEY_PREFIX.length());
-        if (idempotencyKey.isBlank()) {
-            return null;
-        }
-        return paymentRequestRepository.findByIdempotencyKey(idempotencyKey)
-                .filter(request -> request.getType() == PaymentTransactionType.REFUND)
-                .filter(request -> PaymentIdempotency.cancellationRefund(request.getOrderNo()).equals(idempotencyKey))
-                .filter(request -> request.getStatus() == PaymentRequestStatus.ABANDONED
-                        || request.getStatus() == PaymentRequestStatus.OBSOLETE)
-                .orElse(null);
     }
 
     /**
@@ -403,6 +273,57 @@ public class WorkOrderService {
         return assignee.getId();
     }
 
+    private void syncEquipmentIfClosed(WorkOrderStatus target, Long equipmentId) {
+        if (target == WorkOrderStatus.CLOSED || target == WorkOrderStatus.CANCELLED) {
+            workOrderRepository.flush();
+            equipmentStatusService.sync(equipmentId);
+        }
+    }
+
+    private WorkOrderResponse transitionPaymentDiscrepancy(PlatformUser actor,
+                                                           Equipment equipment,
+                                                           FaultWorkOrder workOrder,
+                                                           WorkOrderStatus current,
+                                                           WorkOrderStatus target,
+                                                           Long requestedAssigneeId) {
+        ensureDiscrepancyTransitionAllowed(actor, current, target, requestedAssigneeId);
+        workOrder.transitionTo(target);
+        if (target == WorkOrderStatus.CLOSED) {
+            discrepancyRefundSettler.settleIfRefundHalted(actor, equipment, workOrder);
+        }
+        auditLogService.record(actor, "WORK_ORDER_" + target.name(), "WORK_ORDER", workOrder.getId(),
+                "对账差异工单从 " + current + " 流转到 " + target);
+        return WorkOrderResponse.from(workOrder);
+    }
+
+    private static void ensureDiscrepancyTransitionAllowed(PlatformUser actor, WorkOrderStatus current,
+                                                      WorkOrderStatus target, Long requestedAssigneeId) {
+        if (actor.getRole() != UserRole.ADMIN) {
+            throw BusinessException.forbidden("WORK_ORDER_CATEGORY_FORBIDDEN", "对账差异工单仅由管理员处理");
+        }
+        if (requestedAssigneeId != null) {
+            throw BusinessException.badRequest(
+                    "PAYMENT_DISCREPANCY_ASSIGNEE_FORBIDDEN", "对账差异工单不进入维修员派单流程");
+        }
+        if (!WorkOrderTransitions.discrepancyAllows(current, target)) {
+            throw BusinessException.conflict(
+                    "INVALID_WORK_ORDER_TRANSITION", "对账差异工单不能从 " + current + " 流转到 " + target);
+        }
+    }
+
+    // ---------------------------------------------------------------- list
+
+    @Transactional(readOnly = true)
+    public Page<WorkOrderResponse> findAll(WorkOrderStatus status, WorkOrderPriority priority,
+                                           Long equipmentId, Pageable pageable) {
+        PlatformUser actor = currentUserService.getRequiredUser();
+        return workOrderRepository.findAll(
+                WorkOrderSpecifications.search(status, priority, equipmentId, actor), pageable)
+                .map(WorkOrderResponse::from);
+    }
+
+    // ---------------------------------------------------------------- shared by the steps above
+
     /** Acquires pessimistic locks in global Equipment -> FaultWorkOrder order. */
     private LockedWorkOrder lockEquipmentAndWorkOrder(Long workOrderId) {
         Long equipmentId = workOrderRepository.findEquipmentIdById(workOrderId)
@@ -423,10 +344,6 @@ public class WorkOrderService {
     }
 
     private record LockedWorkOrder(Equipment equipment, FaultWorkOrder workOrder) {
-    }
-
-    private boolean isPrivilegedReporter(PlatformUser actor) {
-        return actor.getRole() == UserRole.ADMIN || actor.getRole() == UserRole.TEACHER;
     }
 
     /**

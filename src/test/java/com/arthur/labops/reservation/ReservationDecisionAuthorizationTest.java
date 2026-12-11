@@ -28,7 +28,7 @@ class ReservationDecisionAuthorizationTest {
         ReservationService service = new ReservationService(
                 rejectAccess(EquipmentRepository.class), rejectAccess(ReservationRepository.class),
                 null, null, Duration.ofMinutes(15), Duration.ofHours(12), Duration.ofDays(30),
-                20, Duration.ofMinutes(10), null, null, currentUserService, null, null);
+                20, Duration.ofMinutes(10), null, null, currentUserService, null, null, null);
 
         assertThatThrownBy(() -> service.decide(
                 1L, new ReservationDecisionRequest(ReservationStatus.APPROVED)))
