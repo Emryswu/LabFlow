@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.sql.DriverManager;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -37,6 +38,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -56,6 +59,7 @@ import com.arthur.labops.payment.PaymentTransactionType;
 import com.arthur.labops.equipment.EquipmentRepository;
 import com.arthur.labops.reservation.ReservationRepository;
 import com.arthur.labops.reservation.ReservationStatus;
+import com.arthur.labops.reservation.expiry.ReservationCompletionService;
 import com.arthur.labops.user.PlatformUserRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -97,6 +101,7 @@ class MysqlCriticalConcurrencyRegressionTest {
     @Autowired PaymentTransactionRepository transactions;
     @Autowired ReservationRepository reservations;
     @Autowired QueryControl control;
+    @Autowired ReservationCompletionService completionService;
 
     private PaymentScenario paymentScenario;
 
@@ -148,6 +153,50 @@ class MysqlCriticalConcurrencyRegressionTest {
         assertThat(jdbc.queryForObject(
                 "select count(*) from equipment_reservations where equipment_id=? and status='APPROVED'",
                 Long.class, equipmentId)).isEqualTo(1L);
+    }
+
+    @Test
+    void autoCompletionSeesAReservationApprovedWhileItWaitedForTheEquipment() throws Exception {
+        Long equipmentId = createFreeEquipment();
+        Long studentId = jdbc.queryForObject("select id from platform_users where username='student'", Long.class);
+        Instant now = Instant.now();
+        Long endedId = insertReservation(equipmentId, studentId, now.minus(3, ChronoUnit.HOURS),
+                now.minus(2, ChronoUnit.HOURS), "APPROVED", now.minus(4, ChronoUnit.HOURS));
+        // Already started and still waiting for a teacher: approving it makes the
+        // equipment IN_USE at once.
+        Long startedId = insertReservation(equipmentId, studentId, now.minus(10, ChronoUnit.MINUTES),
+                now.plus(50, ChronoUnit.MINUTES), "PENDING", now.plus(10, ChronoUnit.MINUTES));
+        String teacher = bearer(mvc, mapper, "teacher", "teacher123");
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        Gate approvalOwnsEquipment = new Gate("findByIdForUpdate", equipmentId, true);
+        Gate completionHasOldSnapshot = new Gate("findEquipmentIdById", endedId, true);
+        try {
+            Future<DecisionResult> approval = submit(pool, approvalOwnsEquipment, () -> decide(startedId, teacher));
+            reached(approvalOwnsEquipment);
+
+            // The routing read opens the completion's snapshot while the approval
+            // is still uncommitted, exactly as the scheduled scan can.
+            Future<Boolean> completion = submit(pool, completionHasOldSnapshot,
+                    () -> completionService.completeIfEnded(endedId, Instant.now()));
+            reached(completionHasOldSnapshot);
+            completionHasOldSnapshot.release.countDown();
+            assertLockWait(completionHasOldSnapshot, completion);
+
+            approvalOwnsEquipment.release.countDown();
+            assertThat(approval.get(30, TimeUnit.SECONDS).httpStatus()).isEqualTo(200);
+            assertThat(completion.get(30, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            approvalOwnsEquipment.release.countDown();
+            completionHasOldSnapshot.release.countDown();
+            stop(pool);
+        }
+
+        assertThat(jdbc.queryForObject("select status from equipment_reservations where id=?", String.class, endedId))
+                .isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForObject("select status from equipment where id=?", String.class, equipmentId))
+                .as("the reservation approved while completion waited is in progress, so the equipment is in use")
+                .isEqualTo("IN_USE");
     }
 
     @Test
@@ -366,6 +415,28 @@ class MysqlCriticalConcurrencyRegressionTest {
                 .andExpect(status().isCreated())
                 .andReturn();
         return ((Number) read(result).get("id")).longValue();
+    }
+
+    private Long insertReservation(Long equipmentId, Long requesterId, Instant start, Instant end,
+                                   String status, Instant expiresAt) {
+        KeyHolder key = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            var statement = connection.prepareStatement("""
+                    insert into equipment_reservations
+                        (equipment_id, requester_id, requester_name, purpose,
+                         start_time, end_time, status, created_at, expires_at, version)
+                    values (?, ?, '学生', 'MySQL auto-completion regression', ?, ?, ?, ?, ?, 0)
+                    """, java.sql.Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, equipmentId);
+            statement.setLong(2, requesterId);
+            statement.setTimestamp(3, Timestamp.from(start));
+            statement.setTimestamp(4, Timestamp.from(end));
+            statement.setString(5, status);
+            statement.setTimestamp(6, Timestamp.from(start.minus(1, ChronoUnit.DAYS)));
+            statement.setTimestamp(7, Timestamp.from(expiresAt));
+            return statement;
+        }, key);
+        return key.getKey().longValue();
     }
 
     private DecisionResult decide(Long reservationId, String authorization) throws Exception {
