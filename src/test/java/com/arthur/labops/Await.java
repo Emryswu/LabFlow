@@ -8,9 +8,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 /**
- * Outbound channel calls are dispatched on a pool thread, so a test that asserts
- * on their effect immediately after the triggering request is asserting on a
- * race. Poll instead.
+ * 出站渠道调用在线程池里执行，所以触发请求后立刻断言它的效果，断言的就是一场竞态。
+ * 改成轮询。
  */
 final class Await {
 
@@ -40,9 +39,8 @@ final class Await {
     }
 
     /**
-     * Gives an asynchronous side effect time to happen, for assertions that
-     * something must <em>not</em> happen. Without this a "did not happen" check
-     * can pass simply by running first.
+     * 给异步副作用留出发生的时间，用于断言某件事<em>不会</em>发生。没有它，“没有发生”
+     * 的检查可能只是因为跑得早就通过了。
      */
     static void settle() {
         try {

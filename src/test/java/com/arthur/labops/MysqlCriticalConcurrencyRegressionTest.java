@@ -47,6 +47,7 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import com.arthur.labops.equipment.EquipmentRepository;
 import com.arthur.labops.payment.PaymentCallbackRequest;
 import com.arthur.labops.payment.PaymentCallbackResult;
 import com.arthur.labops.payment.PaymentCallbackService;
@@ -56,7 +57,6 @@ import com.arthur.labops.payment.PaymentOrderStatus;
 import com.arthur.labops.payment.PaymentService;
 import com.arthur.labops.payment.PaymentTransactionRepository;
 import com.arthur.labops.payment.PaymentTransactionType;
-import com.arthur.labops.equipment.EquipmentRepository;
 import com.arthur.labops.reservation.ReservationRepository;
 import com.arthur.labops.reservation.ReservationStatus;
 import com.arthur.labops.reservation.expiry.ReservationCompletionService;
@@ -64,7 +64,7 @@ import com.arthur.labops.user.PlatformUserRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/** Regression coverage for failures that only occur on InnoDB REPEATABLE READ. */
+/** 只在 InnoDB REPEATABLE READ 下才出现的故障的回归覆盖。 */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
         "labops.demo-users.enabled=true", "labops.demo-data.enabled=false",
@@ -130,8 +130,7 @@ class MysqlCriticalConcurrencyRegressionTest {
             Future<DecisionResult> first = submit(pool, firstOwnsEquipment, () -> decide(firstId, teacher));
             reached(firstOwnsEquipment);
 
-            // This plain routing read deliberately creates the second transaction's
-            // old RR snapshot while the first approval is still uncommitted.
+            // 这次普通的路由读故意在第一次审批还没提交时，为第二个事务建立一个旧的 RR 快照。
             Future<DecisionResult> second = submit(pool, secondHasOldSnapshot, () -> decide(secondId, teacher));
             reached(secondHasOldSnapshot);
             secondHasOldSnapshot.release.countDown();
@@ -143,8 +142,7 @@ class MysqlCriticalConcurrencyRegressionTest {
             assertThat(results).extracting(DecisionResult::httpStatus).containsExactly(200, 409);
             assertThat(results.get(1).code()).isEqualTo("RESERVATION_CONFLICT");
         } finally {
-            // Every pause is bounded, but opening both gates here also keeps a
-            // failed assertion from stranding a database worker.
+            // 每次暂停都有上限，但在这里把两道闸门都打开，也能防止断言失败时卡住数据库工作线程。
             firstOwnsEquipment.release.countDown();
             secondHasOldSnapshot.release.countDown();
             stop(pool);
@@ -162,8 +160,7 @@ class MysqlCriticalConcurrencyRegressionTest {
         Instant now = Instant.now();
         Long endedId = insertReservation(equipmentId, studentId, now.minus(3, ChronoUnit.HOURS),
                 now.minus(2, ChronoUnit.HOURS), "APPROVED", now.minus(4, ChronoUnit.HOURS));
-        // Already started and still waiting for a teacher: approving it makes the
-        // equipment IN_USE at once.
+        // 已经开始、还在等老师审批：批准后设备立刻变为 IN_USE。
         Long startedId = insertReservation(equipmentId, studentId, now.minus(10, ChronoUnit.MINUTES),
                 now.plus(50, ChronoUnit.MINUTES), "PENDING", now.plus(10, ChronoUnit.MINUTES));
         String teacher = bearer(mvc, mapper, "teacher", "teacher123");
@@ -175,8 +172,7 @@ class MysqlCriticalConcurrencyRegressionTest {
             Future<DecisionResult> approval = submit(pool, approvalOwnsEquipment, () -> decide(startedId, teacher));
             reached(approvalOwnsEquipment);
 
-            // The routing read opens the completion's snapshot while the approval
-            // is still uncommitted, exactly as the scheduled scan can.
+            // 路由读在审批还没提交时打开完成操作的快照，和定时扫描可能遇到的情况完全一样。
             Future<Boolean> completion = submit(pool, completionHasOldSnapshot,
                     () -> completionService.completeIfEnded(endedId, Instant.now()));
             reached(completionHasOldSnapshot);
@@ -280,12 +276,10 @@ class MysqlCriticalConcurrencyRegressionTest {
 
     @Test
     void firstCallbacksForDifferentOrdersNeitherDeadlockNorMisbill() throws Exception {
-        // Two shapes at once. Orders on their own equipment share no equipment,
-        // reservation or order row, so the only structure they contend on is the
-        // payment_transactions idempotency index; orders on one shared equipment
-        // additionally queue behind the same equipment row. The same-order tests
-        // exercise neither shape, so a lock-order inversion between them would
-        // pass those and only surface here.
+        // 同时测两种形态。各自设备上的订单不共享任何设备、预约或订单行，它们唯一会争用的
+        // 结构是 payment_transactions 的幂等索引；同一台共享设备上的订单还会在同一个设备行
+        // 后面排队。同订单测试这两种形态都没覆盖到，所以它们之间的加锁顺序颠倒会在那些
+        // 测试里通过，只在这里暴露。
         List<Long> reservationIds = new ArrayList<>();
         for (int index = 0; index < 4; index++) {
             Long ownEquipment = paymentScenario.createPricedEquipment("MYSQL-XO-D", HOURLY_PRICE_CENTS);
@@ -295,9 +289,8 @@ class MysqlCriticalConcurrencyRegressionTest {
         String student = bearer(mvc, mapper, "student", "student123");
         Instant slot = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
         for (int index = 0; index < 4; index++) {
-            // Three hours apart, two hours long: these must all reach
-            // AWAITING_PAYMENT, so they are distinct payable orders rather than
-            // the overlapping reservations the approval fix is supposed to reject.
+            // 间隔三小时、每个两小时：这些都必须走到 AWAITING_PAYMENT，所以它们是不同的可付款
+            // 订单，而不是审批修复本该拒绝的重叠预约。
             reservationIds.add(createReservation(sharedEquipment, slot.plus(index * 3L, ChronoUnit.HOURS), student));
         }
 
@@ -306,8 +299,7 @@ class MysqlCriticalConcurrencyRegressionTest {
         for (Long reservationId : reservationIds) {
             paymentScenario.approve(reservationId);
             String orderNo = PaymentService.orderNoFor(reservationId);
-            // Hours differ between the two shapes, so bill each order its own
-            // amount instead of assuming one hourly charge.
+            // 两种形态的时长不同，所以按每个订单自己的金额扣款，而不是假设每小时价格一样。
             long amountCents = orders.findByOrderNo(orderNo).orElseThrow().getAmountCents();
             expectedCents.put(orderNo, amountCents);
             deliveries.add(new PaymentCallbackRequest(
@@ -329,8 +321,7 @@ class MysqlCriticalConcurrencyRegressionTest {
                 }));
             }
             startGate.countDown();
-            // A deadlock surfaces here as the losing thread's exception rather
-            // than as a quiet miscount, so collect before asserting anything.
+            // 死锁在这里会表现为落败线程的异常，而不是悄悄算错，所以先收集结果再断言。
             results = getAll(attempts);
         } finally {
             stop(pool);
@@ -357,15 +348,13 @@ class MysqlCriticalConcurrencyRegressionTest {
     }
 
     /**
-     * InnoDB rolls a deadlock back and the loser may be retried out of sight, so
-     * "no exception reached the caller" is not on its own evidence that none
-     * happened. These engine counters are.
+     * InnoDB 会回滚死锁，落败方可能在看不到的地方被重试，所以“没有异常传到调用方”本身
+     * 不能证明没发生死锁。这些引擎计数器才能证明。
      */
     private record LockCounters(long deadlocks, long timeouts) {
         static LockCounters read() throws Exception {
-            // innodb_metrics needs the PROCESS privilege, which the pooled
-            // application user does not have; borrow root the same way the
-            // lock-wait probe above does.
+            // innodb_metrics 需要 PROCESS 权限，连接池里的应用用户没有；和上面锁等待探针一样
+            // 借用 root。
             try (var connection = DriverManager.getConnection(
                     MYSQL.getJdbcUrl(), "root", MYSQL.getPassword())) {
                 return new LockCounters(
@@ -379,9 +368,8 @@ class MysqlCriticalConcurrencyRegressionTest {
                 statement.setString(1, metric);
                 try (var rows = statement.executeQuery()) {
                     assertThat(rows.next()).as("innodb_metrics row for " + metric).isTrue();
-                    // Fail loudly rather than read a constant zero from a metric
-                    // InnoDB was never sampling, which would leave this probe
-                    // permanently green no matter what the callbacks did.
+                    // 宁可大声失败，也不要从一个 InnoDB 从没采样过的指标里读出恒定的零，那会让这个
+                    // 探针无论回调做了什么都永远是绿的。
                     assertThat(rows.getString("status")).as("innodb_metrics " + metric).isEqualTo("enabled");
                     return rows.getLong("count");
                 }

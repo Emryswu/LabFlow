@@ -23,10 +23,9 @@ import com.arthur.labops.reservation.ReservationStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * A terminal channel rejection is not a successful money movement with a FAILED
- * label painted on afterwards. It is a final outcome for one channel attempt and
- * must therefore do two things at once: write no money row, and reopen exactly
- * the attempt that received the rejection — never a newer one.
+ * 渠道的最终拒绝，不是一次贴上 FAILED 标签的成功资金变动。它是某一次渠道尝试的
+ * 最终结果，所以必须同时做到两件事：不写任何资金记录，并且只重新打开收到拒绝的
+ * 那一次尝试，绝不是更新的那次。
  */
 @SpringBootTest(properties = {
         "labops.payment.window=10m",
@@ -149,8 +148,8 @@ class ChannelRejectionOutcomeIntegrationTest {
                         .filter(request -> request.getStatus() == PaymentRequestStatus.SENT)
                         .isPresent());
 
-        // Deliver FAILED for attempt #0. The platform reopens the intent and sends
-        // attempt #1 under a fresh channel key; its SUCCESS callback stays queued.
+        // 为第 #0 次尝试投递 FAILED。平台重新打开这个意图，用新的渠道 key 发出第 #1 次尝试；
+        // 它的 SUCCESS 回调还排着队。
         channel.deliverPending();
         Await.until("attempt one to be sent", () -> {
             var request = requestRepository.findByIdempotencyKey(payKey).orElseThrow();
@@ -159,8 +158,8 @@ class ChannelRejectionOutcomeIntegrationTest {
                     && paymentEntries(orderNo).size() == 1;
         });
 
-        // The gateway redelivers the old FAILED outcome for #0 before SUCCESS for
-        // #1 arrives. It must be stale now, not evidence that #1 failed.
+        // #1 的 SUCCESS 到达之前，网关又重新投递了 #0 的旧 FAILED 结果。它现在必须是过期
+        // 消息，而不是 #1 失败的证据。
         channel.redeliverAll();
         Await.settle();
 

@@ -32,18 +32,15 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import com.arthur.labops.equipment.Equipment;
 import com.arthur.labops.equipment.EquipmentRepository;
 import com.arthur.labops.reservation.ReservationRepository;
-import com.arthur.labops.reservation.ReservationStatus;
 import com.arthur.labops.reservation.ReservationStatuses;
 import com.arthur.labops.reservation.expiry.ReservationExpiryCompensationJob;
 import com.arthur.labops.user.PlatformUserRepository;
 
 /**
- * Reservation history must not slow down the conflict check that runs inside the
- * equipment row lock. Before auto-completion every forgotten APPROVED row stayed
- * in the OCCUPIED statuses forever, and the only index the check could use ranged
- * over all of them: start_time has no lower bound in an overlap query. Checked
- * twice: while the history is still APPROVED (the end_time index bounds it) and
- * after the compensation scan has completed it (the status filter drops it).
+ * 预约历史不能拖慢在设备行锁内执行的冲突检查。在有自动完成之前，每条被遗忘的 APPROVED
+ * 记录都会永远留在 OCCUPIED 状态里，而检查唯一能用的索引要扫过所有这些记录：重叠查询
+ * 里 start_time 没有下界。检查两次：历史仍是 APPROVED 时（由 end_time 索引限定范围），
+ * 以及补偿扫描把它们完成之后（由状态筛选排除）。
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
@@ -84,7 +81,7 @@ class ReservationHistoryScanMysqlTest {
             rows.add(new Object[]{equipmentId, requesterId, Timestamp.from(start),
                     Timestamp.from(start.plus(30, ChronoUnit.MINUTES)), Timestamp.from(start), Timestamp.from(start)});
         }
-        // Used and never marked complete by hand: the state every APPROVED row ended in before.
+        // 用过了但从没有手动标记完成：以前每条 APPROVED 记录最终都是这个状态。
         jdbc.batchUpdate("""
                 insert into equipment_reservations
                     (equipment_id, requester_id, requester_name, purpose,
@@ -96,14 +93,13 @@ class ReservationHistoryScanMysqlTest {
         Instant slotStart = Instant.now().plus(1, ChronoUnit.DAYS);
         Instant slotEnd = slotStart.plus(1, ChronoUnit.HOURS);
         runConflictCheck(equipmentId, slotStart, slotEnd);
-        // Before the scan runs the history is still APPROVED. Without the
-        // (status, end_time) index the only usable index ranged over every one of
-        // those rows, inside the equipment row lock.
+        // 扫描运行之前，历史仍是 APPROVED。没有 (status, end_time) 索引时，唯一可用的索引
+        // 要在设备行锁内扫过所有这些行。
         assertThat(explainedRows(equipmentId, slotStart, slotEnd))
                 .as("the locked conflict check must not read history that is still APPROVED")
                 .isLessThan(100);
 
-        // The completion scan itself must not read the history it drains row by row.
+        // 完成扫描自己也不能去读它要逐行清理的那批历史。
         runEndedScan();
         Map<String, Object> endedPlan = jdbc.queryForMap("explain " + capture.endedScan(),
                 endedScanParameters(Instant.now()).toArray());
@@ -134,7 +130,7 @@ class ReservationHistoryScanMysqlTest {
     private long explainedRows(Long equipmentId, Instant start, Instant end) {
         String sql = capture.conflictCheck();
         assertThat(sql).as("conflict check SQL captured from the repository").isNotNull();
-        // Bind order follows the JPQL: equipment, statuses, end, start, exclude (twice).
+        // 绑定顺序和 JPQL 一致：equipment、statuses、end、start、exclude（两次）。
         List<Object> parameters = new ArrayList<>();
         parameters.add(equipmentId);
         ReservationStatuses.OCCUPIED.stream().map(Enum::name).forEach(parameters::add);
@@ -156,7 +152,7 @@ class ReservationHistoryScanMysqlTest {
         return parameters;
     }
 
-    /** Keeps the last conflict check and ended-reservation scan Hibernate sent. */
+    /** 保存 Hibernate 最近发出的那条冲突检查和已结束预约扫描的 SQL。 */
     static class ConflictQueryCapture implements StatementInspector {
         private final List<String> conflictChecks = new CopyOnWriteArrayList<>();
         private final List<String> endedScans = new CopyOnWriteArrayList<>();

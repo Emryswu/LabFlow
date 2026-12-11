@@ -8,10 +8,9 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 /**
- * Field lengths mirror the ledger's column widths on purpose. Without them an
- * over-long value reaches the database and comes back as a constraint violation
- * that looks exactly like a duplicate-key collision — which is the sort of
- * ambiguity that gets a real payment quietly reported as "already recorded".
+ * 字段长度故意和流水表的列宽保持一致。如果不限制，超长的值会一路写到数据库，
+ * 再以约束冲突的形式返回，看起来和重复 key 冲突一模一样。这种含糊会让一笔
+ * 真实的支付被悄悄当成“已经记过了”。
  */
 public record PaymentCallbackRequest(
         @NotBlank @Size(max = 64) String orderNo,
@@ -22,7 +21,7 @@ public record PaymentCallbackRequest(
         @NotBlank @Size(max = 30) String status,
         @NotNull Instant occurredAt) {
 
-    /** The only channel outcome that means money actually moved. */
+    /** 渠道结果里唯一表示钱真的转了的那一种。 */
     public static final String STATUS_SUCCESS = "SUCCESS";
 
     public boolean succeeded() {

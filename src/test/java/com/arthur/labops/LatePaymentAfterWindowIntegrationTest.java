@@ -32,15 +32,12 @@ import com.arthur.labops.reservation.ReservationStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * The money left the user, and the callback arrived after the payment window had
- * already closed the reservation.
+ * 钱已经从用户那里扣走了，回调却在付款窗口关闭预约之后才到。
  *
- * <p>The reservation is right to stay closed — the slot was given back and
- * somebody else may already hold it. But the payment is real and has to be
- * recorded, and the platform now owes that money back. Silently folding it onto
- * the order as a normal payment leaves "reservation EXPIRED, order PAID, money
- * kept" — and reconciliation reports that as balanced, because the channel
- * collected and the ledger recorded, so both sides agree.
+ * <p>预约保持关闭是对的：时段已经还回去了，可能已经有别人占了。但这笔付款是真实的，
+ * 必须入账，而平台现在欠着要退回这笔钱。如果把它当普通付款悄悄记到订单上，就会留下
+ * “预约 EXPIRED、订单 PAID、钱被留下”的状态，而对账会报平，因为渠道收了、流水
+ * 也记了，两边一致。
  */
 @SpringBootTest(properties = {
         "labops.payment.window=500ms",
@@ -93,7 +90,7 @@ class LatePaymentAfterWindowIntegrationTest {
         scenario.approve(reservationId);
         String orderNo = PaymentService.orderNoFor(reservationId);
 
-        // The user pays, but the callback is held up.
+        // 用户付了款，但回调被压住了。
         scenario.payViaApi(orderNo, "student", "student123");
         Await.until("the charge to reach the channel", () -> channel.ledger().stream()
                 .anyMatch(entry -> entry.orderNo().equals(orderNo)
@@ -102,7 +99,7 @@ class LatePaymentAfterWindowIntegrationTest {
         assertThat(orderRepository.findByOrderNo(orderNo).orElseThrow().getStatus())
                 .isEqualTo(PaymentOrderStatus.CLOSED);
 
-        // Only now does it land.
+        // 现在才到。
         assertThat(channel.deliverPending()).isEqualTo(1);
 
         assertThat(reservationRepository.findById(reservationId).orElseThrow().getStatus())
@@ -139,9 +136,8 @@ class LatePaymentAfterWindowIntegrationTest {
     }
 
     /**
-     * CLOSED used to short-circuit amount coherence, so a one-cent late callback
-     * was booked and immediately refunded. That is the same "one cent settles a
-     * 6000-cent booking" hole, just after the window.
+     * 以前 CLOSED 状态会跳过金额一致性检查，于是一分钱的迟到回调会被入账再立即退款。
+     * 这和“一分钱结清 6000 分的预约”是同一个漏洞，只是发生在窗口之后。
      */
     @Test
     void aLatePaymentForLessThanTheBilledAmountIsRejected() throws Exception {

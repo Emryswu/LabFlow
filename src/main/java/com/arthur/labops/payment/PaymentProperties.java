@@ -8,13 +8,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class PaymentProperties {
 
     /**
-     * How long an approved reservation may sit in AWAITING_PAYMENT. It holds the
-     * calendar slot for this whole window, so it is deliberately much shorter than
-     * the approval timeout.
+     * 已批准的预约能在 AWAITING_PAYMENT 停留多久。整个窗口期间它都占着日程上的时段，
+     * 所以故意设得比审批超时短得多。
      */
     private Duration window = Duration.ofMinutes(10);
 
-    /** Shared secret the channel presents on the callback endpoint. */
+    /** 渠道调用回调接口时出示的共享密钥。 */
     private String callbackToken = "labflow-simulated-channel";
 
     public Duration getWindow() {

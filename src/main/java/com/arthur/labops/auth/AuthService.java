@@ -5,11 +5,12 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.function.Supplier;
 
+import jakarta.persistence.OptimisticLockException;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -19,8 +20,6 @@ import org.springframework.stereotype.Service;
 import com.arthur.labops.common.BusinessException;
 import com.arthur.labops.user.PlatformUser;
 import com.arthur.labops.user.PlatformUserRepository;
-
-import jakarta.persistence.OptimisticLockException;
 
 @Service
 public class AuthService {
@@ -51,21 +50,19 @@ public class AuthService {
                     new UsernamePasswordAuthenticationToken(username, request.password()));
         } catch (BadCredentialsException exception) {
             loginAttemptThrottle.recordFailure(clientIp, username, attempt);
-            throw new BusinessException("INVALID_CREDENTIALS", "用户名或密码错误", HttpStatus.UNAUTHORIZED);
+            throw BusinessException.unauthorized("INVALID_CREDENTIALS", "用户名或密码错误");
         } catch (AuthenticationException exception) {
             loginAttemptThrottle.recordFailure(clientIp, username, attempt);
-            throw new BusinessException("AUTHENTICATION_FAILED", "登录失败", HttpStatus.UNAUTHORIZED);
+            throw BusinessException.unauthorized("AUTHENTICATION_FAILED", "登录失败");
         }
 
-        // No enabled check here: DatabaseUserDetailsService maps enabled onto
-        // UserDetails, so Spring Security's pre-authentication checks reject a
-        // disabled account with DisabledException *before* the password is even
-        // compared — it lands in the AuthenticationException catch above. Callers
-        // therefore see AUTHENTICATION_FAILED for both a disabled account and a
-        // wrong password, which is the behaviour we want: it does not reveal that
-        // the account exists and the supplied password was correct.
+        // 这里不检查 enabled：DatabaseUserDetailsService 已把 enabled 映射到
+        // UserDetails 上，Spring Security 的认证前检查会在比对密码*之前*就用
+        // DisabledException 拒绝被禁用的账号，落进上面的 AuthenticationException 分支。
+        // 所以账号被禁用和密码错误，调用方看到的都是 AUTHENTICATION_FAILED，这正是
+        // 我们要的：不暴露“账号存在且密码正确”这件事。
         PlatformUser user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new BusinessException("INVALID_CREDENTIALS", "用户名或密码错误", HttpStatus.UNAUTHORIZED));
+                .orElseThrow(() -> BusinessException.unauthorized("INVALID_CREDENTIALS", "用户名或密码错误"));
         loginAttemptThrottle.recordSuccess(clientIp, username, attempt);
         return authRefreshTx.issueLoginSession(user);
     }
@@ -124,7 +121,7 @@ public class AuthService {
         return switch (outcome.kind()) {
             case ISSUED -> outcome.session();
             case REUSED, INVALID -> throw invalidRefresh();
-            case DISABLED -> throw new BusinessException("USER_DISABLED", "账号已停用", HttpStatus.UNAUTHORIZED);
+            case DISABLED -> throw BusinessException.unauthorized("USER_DISABLED", "账号已停用");
         };
     }
 
@@ -136,7 +133,7 @@ public class AuthService {
     }
 
     private static BusinessException invalidRefresh() {
-        return new BusinessException("INVALID_REFRESH_TOKEN", INVALID_REFRESH_MESSAGE, HttpStatus.UNAUTHORIZED);
+        return BusinessException.unauthorized("INVALID_REFRESH_TOKEN", INVALID_REFRESH_MESSAGE);
     }
 
     static boolean isLockFailure(Throwable error) {

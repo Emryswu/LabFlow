@@ -22,11 +22,10 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Restoring equipment that was never retired is a client-side conflict, not a
- * server fault. Equipment.restoreFromRetired guards the transition with an
- * IllegalStateException, which GlobalExceptionHandler does not map — without a
- * BusinessException ahead of it the endpoint answered 500 and logged
- * "Unhandled server exception", which would page an on-call for a bad request.
+ * 恢复一台从没报废过的设备是客户端造成的冲突，不是服务器故障。
+ * Equipment.restoreFromRetired 用 IllegalStateException 守着这次状态流转，而
+ * GlobalExceptionHandler 不处理它；前面没有 BusinessException 挡着时，接口会返回 500
+ * 并记一条 "Unhandled server exception"，一个错误请求就会把值班的人叫起来。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -64,7 +63,7 @@ class EquipmentRestoreIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("AVAILABLE"));
 
-        // Second restore now conflicts rather than throwing, same as the first test.
+        // 第二次恢复现在返回冲突而不是抛异常，和第一个测试一样。
         mockMvc.perform(patch("/api/equipment/{id}/restore", equipmentId)
                         .header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isConflict())

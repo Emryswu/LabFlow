@@ -3,14 +3,14 @@ package com.arthur.labops.reservation.expiry;
 import java.time.Instant;
 
 /**
- * Wire format for a delay message.
+ * 延迟消息的传输格式。
  *
- * <p>Formats:
+ * <p>格式：
  * <ul>
- *   <li>Approval with target deadline: {@code 123@1732600000000}</li>
- *   <li>Payment with target deadline: {@code PAYMENT:123@1732600000000}</li>
- *   <li>Legacy untagged / undated payloads ({@code 123}, {@code PAYMENT:123})
- *       decode with {@code deadlineEpochMs == null} and fire immediately.</li>
+ *   <li>带目标截止时间的审批：{@code 123@1732600000000}</li>
+ *   <li>带目标截止时间的付款：{@code PAYMENT:123@1732600000000}</li>
+ *   <li>旧版不带类型或不带时间的消息（{@code 123}、{@code PAYMENT:123}）解码后
+ *       {@code deadlineEpochMs == null}，立即触发。</li>
  * </ul>
  */
 public final class ReservationDeadlinePayload {
@@ -29,7 +29,7 @@ public final class ReservationDeadlinePayload {
         return deadline == null ? base : base + "@" + deadline.toEpochMilli();
     }
 
-    /** @return the decoded deadline, or null when the payload is unusable */
+    /** @return 解码出的截止信息；消息体无法使用时返回 null */
     public static Decoded decode(String payload) {
         if (payload == null || payload.isBlank()) {
             return null;

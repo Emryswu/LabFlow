@@ -24,10 +24,9 @@ public class LocalReservationExpiryScheduler implements ReservationExpirySchedul
     private final ReservationDeadlineHandler deadlineHandler;
 
     /**
-     * Armed deadlines, so a settled reservation can drop its task instead of
-     * leaving it parked in the scheduler's queue until the original instant.
-     * Keyed by kind + id (not by instant), so rescheduling replaces rather than
-     * accumulates.
+     * 已设置的截止任务，这样已有结论的预约可以撤掉自己的任务，而不是让它一直留在
+     * 调度器队列里等到原定时间。以类型 + id 为键（不以时间点为键），所以重新调度是
+     * 替换而不是累加。
      */
     private final Map<String, ScheduledFuture<?>> armed = new ConcurrentHashMap<>();
 
@@ -65,7 +64,7 @@ public class LocalReservationExpiryScheduler implements ReservationExpirySchedul
         if (previous != null) {
             previous.cancel(false);
         }
-        // Reclaim immediately if the task finished before armed.put completed.
+        // 如果任务在 armed.put 完成之前就已执行完，立即回收。
         if (finished.get()) {
             armed.remove(key, future);
         }
@@ -82,7 +81,7 @@ public class LocalReservationExpiryScheduler implements ReservationExpirySchedul
         }
     }
 
-    /** Visible for tests: how many deadlines are still parked in the scheduler. */
+    /** 供测试使用：调度器里还挂着多少个截止任务。 */
     public int armedCount() {
         return armed.size();
     }

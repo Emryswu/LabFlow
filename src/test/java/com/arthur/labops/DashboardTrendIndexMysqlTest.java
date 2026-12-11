@@ -42,7 +42,7 @@ import com.arthur.labops.user.PlatformUserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/** Verify the production query's access path on a selective two-week window. */
+/** 在一个选择性高的两周窗口上验证生产查询的访问路径。 */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
         "labops.demo-data.enabled=false",
@@ -100,7 +100,7 @@ class DashboardTrendIndexMysqlTest {
         assertThat(counts.size()).isEqualTo(14);
         assertThat(counts.get(13).asLong()).isEqualTo(20);
 
-        // Explain the SQL Hibernate actually executed, without forcing an index.
+        // EXPLAIN Hibernate 实际执行的 SQL，不强制指定索引。
         assertThat(capture.sql("fault_work_orders", "resolved_at"))
                 .as("resolved trend SQL captured from the real endpoint").isNotNull();
         Map<String, Object> plan = jdbc.queryForMap("explain " + capture.sql("fault_work_orders", "resolved_at"),
@@ -110,7 +110,7 @@ class DashboardTrendIndexMysqlTest {
         assertThat(((Number) plan.get("rows")).longValue())
                 .as("estimated rows must exclude the ten thousand historical tickets").isLessThan(100);
 
-        // Same rows, created at the same instants: the created series must not scan history either.
+        // 同样的行，在同样的时间点创建：created 序列也不能扫描历史。
         assertThat(mapper.readTree(response).get("workOrdersCreated").get(13).asLong()).isEqualTo(20);
         assertRangeAccess("fault_work_orders", "created_at", "idx_work_order_created_at", from, to);
     }
@@ -133,8 +133,8 @@ class DashboardTrendIndexMysqlTest {
             boolean old = i < 10_000;
             Timestamp at = Timestamp.from(old ? historical : recent);
             Timestamp end = Timestamp.from((old ? historical : recent).plus(1, ChronoUnit.HOURS));
-            // History is COMPLETED, recent is APPROVED: both are on the calendar, so the
-            // status filter of the scheduled series cannot narrow the scan by itself.
+            // 历史数据是 COMPLETED，近期是 APPROVED：两者都在日程上，所以 scheduled 序列的
+            // 状态筛选本身没法缩小扫描范围。
             rows.add(new Object[]{equipmentId, requesterId, at, end, old ? "COMPLETED" : "APPROVED", at, at});
         }
         jdbc.batchUpdate("""
@@ -158,9 +158,9 @@ class DashboardTrendIndexMysqlTest {
     }
 
     /**
-     * EXPLAINs the captured endpoint SQL. {@code possible_keys} is checked rather than
-     * {@code key}: which of several usable indexes the optimizer picks is a cost call,
-     * but whether the expected index is usable at all is what a dropped migration breaks.
+     * 对抓到的接口 SQL 做 EXPLAIN。检查的是 {@code possible_keys} 而不是 {@code key}：
+     * 几个可用索引里优化器选哪个是成本问题，而预期的索引还能不能用，才是丢了一个迁移
+     * 时会坏掉的东西。
      */
     private void assertRangeAccess(String table, String column, String expectedIndex,
                                    Instant from, Instant to, Object... extraParams) {
@@ -178,9 +178,8 @@ class DashboardTrendIndexMysqlTest {
     }
 
     /**
-     * Keeps the single-column trend queries the endpoint runs, keyed by "table.column".
-     * Admins run two on fault_work_orders.created_at (all tickets, then discrepancies
-     * only); the one with fewer bind parameters is the unfiltered series.
+     * 保存接口执行的单列趋势查询，以“表.列”为键。管理员会在 fault_work_orders.created_at
+     * 上跑两条（先是所有工单，再是只看差错工单）；绑定参数少的那条是不带筛选的序列。
      */
     static class TrendQueryCapture implements StatementInspector {
         private static final Pattern TREND_QUERY = Pattern.compile("^select \\w+\\.(\\w+) from (\\w+) \\w+ where ");

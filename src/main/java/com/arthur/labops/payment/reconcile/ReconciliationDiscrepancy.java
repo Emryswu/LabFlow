@@ -11,8 +11,7 @@ public record ReconciliationDiscrepancy(
         String detail) {
 
     /**
-     * Stable identity of this discrepancy, so the same disagreement found on a
-     * re-run maps onto the same ticket instead of a new one.
+     * 这条差错的稳定标识，让重跑时发现的同一处不一致对应到同一张工单，而不是新开一张。
      */
     public String key() {
         return settlementDate + "|" + orderNo + "|" + type.name();

@@ -57,7 +57,7 @@ class ReservationDeadlineCompensationIntegrationTest {
         Instant start = deadline.plusSeconds(3600);
         Reservation reservation = new Reservation(equipment, requester.getId(), requester.getDisplayName(),
                 kind.name(), start, start.plusSeconds(3600), deadline);
-        // No default: adding a kind must also add its overdue fixture here.
+        // 没有 default：新增一种类型，也必须在这里补上它的逾期测试数据。
         String deadlineColumn = switch (kind) {
             case APPROVAL -> "expires_at";
             case PAYMENT -> {
@@ -80,7 +80,7 @@ class ReservationDeadlineCompensationIntegrationTest {
         assertThat(scheduler.failures.get()).isEqualTo(failuresBefore + 1);
         assertThat(reservationRepository.findById(reservationId).orElseThrow().getStatus())
                 .isEqualTo(initialStatus);
-        // The column comes from the exhaustive enum switch, never external input.
+        // 列名来自穷尽的枚举 switch，从不来自外部输入。
         jdbc.update("update equipment_reservations set " + deadlineColumn + " = ? where id = ?",
                 Instant.now().minusSeconds(1), reservationId);
 

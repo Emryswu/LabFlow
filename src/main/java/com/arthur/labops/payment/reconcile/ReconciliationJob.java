@@ -12,8 +12,7 @@ import org.springframework.stereotype.Component;
 import com.arthur.labops.payment.channel.SimulatedPaymentChannel;
 
 /**
- * T+1: settle yesterday's books once today's has started. Day boundaries are UTC
- * to match how the channel cuts its bill.
+ * T+1：今天开始后结算昨天的账。日期分界用 UTC，和渠道切账单的方式一致。
  */
 @Component
 @ConditionalOnProperty(name = "labops.payment.reconciliation.enabled", havingValue = "true", matchIfMissing = true)

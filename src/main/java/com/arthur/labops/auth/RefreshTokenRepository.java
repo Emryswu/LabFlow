@@ -13,8 +13,6 @@ import org.springframework.data.repository.query.Param;
 
 public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long> {
 
-    Optional<RefreshToken> findByTokenHash(String tokenHash);
-
     @Query("select token.family.id from RefreshToken token where token.tokenHash = :tokenHash")
     Optional<Long> findFamilyIdByTokenHash(@Param("tokenHash") String tokenHash);
 

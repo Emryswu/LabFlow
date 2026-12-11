@@ -17,7 +17,7 @@ import jakarta.persistence.Version;
 @Table(name = "equipment")
 public class Equipment {
 
-    /** Ceiling so the billing multiplication cannot overflow: 1,000,000.00 per hour. */
+    /** 价格上限，保证计费乘法不会溢出：每小时 1,000,000.00。 */
     public static final long MAX_HOURLY_PRICE_CENTS = 100_000_000L;
 
     @Id
@@ -56,8 +56,7 @@ public class Equipment {
     private EquipmentStatus status;
 
     /**
-     * Reservation price per hour, in cents. Zero means free, and a free
-     * reservation never enters the payment flow at all.
+     * 每小时预约价格，单位分。为零表示免费，免费预约完全不进入支付流程。
      */
     @Column(name = "hourly_price_cents", nullable = false)
     private long hourlyPriceCents;
@@ -127,25 +126,7 @@ public class Equipment {
         updatedAt = Instant.now();
     }
 
-    public void markAvailable() {
-        if (status != EquipmentStatus.RETIRED) {
-            status = EquipmentStatus.AVAILABLE;
-            updatedAt = Instant.now();
-        }
-    }
-
-    public void markInUse() {
-        if (status == EquipmentStatus.RETIRED) {
-            throw new IllegalStateException("已退役设备不能进入使用中状态");
-        }
-        if (status == EquipmentStatus.MAINTENANCE) {
-            throw new IllegalStateException("维护中设备不能进入使用中状态");
-        }
-        status = EquipmentStatus.IN_USE;
-        updatedAt = Instant.now();
-    }
-
-    /** 由状态同步服务调用；已退役设备不会被覆盖。 */
+    /** 由 {@link EquipmentStatusService} 调用；已报废的设备状态永远不会被覆盖。 */
     public void forceStatus(EquipmentStatus next) {
         if (status == EquipmentStatus.RETIRED) {
             return;

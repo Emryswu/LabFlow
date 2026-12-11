@@ -3,9 +3,8 @@ package com.arthur.labops.payment.channel;
 import java.time.Instant;
 
 /**
- * One line of the channel's own books. This is what the T+1 bill is generated
- * from, and it exists independently of whether the local side ever managed to
- * record the matching callback.
+ * 渠道自己账本上的一行。T+1 账单就是由它生成的，它的存在和本地是否成功记录了
+ * 对应的回调无关。
  */
 public record ChannelEntry(
         String channelTxnId,

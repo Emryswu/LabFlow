@@ -2,6 +2,8 @@ package com.arthur.labops.reservation;
 
 import java.time.Instant;
 
+import jakarta.validation.Valid;
+
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -12,11 +14,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.bind.annotation.RequestParam;
 
-import jakarta.validation.Valid;
 import com.arthur.labops.common.PageResponse;
 
 @RestController
@@ -42,7 +43,7 @@ public class ReservationController {
     PageResponse<ReservationResponse> findAll(
             @RequestParam(required = false) ReservationStatus status,
             @RequestParam(required = false) Long equipmentId,
-            // ISO instants; together they select reservations touching [from, to).
+            // ISO 时间点；两者一起筛选与 [from, to) 有交集的预约。
             @RequestParam(required = false) Instant from,
             @RequestParam(required = false) Instant to,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {

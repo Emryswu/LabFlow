@@ -9,17 +9,15 @@ import com.arthur.labops.reservation.expiry.ReservationDeadlineEvent;
 import com.arthur.labops.reservation.expiry.ReservationDeadlineKind;
 
 /**
- * The one place a reservation is taken out of service.
+ * 让预约退出服务的唯一入口。
  *
- * <p>There are two ways a reservation gets cancelled — the owner asking, and a
- * fault report taking the equipment offline underneath them — and once money is
- * in the link they must agree on what that means. A paid reservation cancelled
- * by a fault report has to refund exactly like one the user cancelled; keeping
- * the transition in two places is how one of them ends up quietly keeping a
- * student's money.
+ * <p>预约有两种被取消的方式：所有者主动取消，以及故障报修让设备下线、连带取消。
+ * 一旦涉及钱，这两种方式对“取消意味着什么”必须保持一致。被故障报修取消的已付款预约，
+ * 必须和用户自己取消的一样退款；如果这段状态流转在两处各写一份，迟早有一处会悄悄
+ * 扣下学生的钱。
  *
- * <p>The caller is responsible for authorisation, audit, equipment status sync,
- * and for already holding the Equipment &rarr; Reservation locks.
+ * <p>权限校验、审计、设备状态同步由调用方负责，调用方还必须已经持有
+ * Equipment &rarr; Reservation 的锁。
  */
 @Service
 public class ReservationClosureService {
@@ -34,8 +32,7 @@ public class ReservationClosureService {
     }
 
     public ReservationClosure close(Reservation reservation, Instant now) {
-        // A used slot is not refunded, whoever asks: the owner, or a fault report
-        // taking the equipment offline after the fact.
+        // 已经用过的时段不退款，不管是谁要求：所有者，还是事后让设备下线的故障报修。
         if (reservation.isConfirmedAndEnded(now)) {
             return ReservationClosure.NOT_CLOSEABLE;
         }
@@ -52,8 +49,7 @@ public class ReservationClosureService {
                 return ReservationClosure.CANCELLED;
             }
             case AWAITING_PAYMENT -> {
-                // Nothing was collected, so this closes outright — but the payment
-                // window is now dead weight and has to go with it.
+                // 没收过钱，所以直接关闭；但付款窗口已经没用了，要一起清掉。
                 reservation.cancel();
                 paymentGateway.closeUnpaidOrder(reservation.getId());
                 eventPublisher.publishEvent(ReservationDeadlineEvent.disarm(
@@ -65,9 +61,8 @@ public class ReservationClosureService {
                     reservation.completeRefund();
                     return ReservationClosure.CANCELLED;
                 }
-                // The slot is released now; the reservation stays open until the
-                // refund callback lands, so the books never show a cancelled
-                // reservation whose money is still sitting at the channel.
+                // 时段现在就释放；预约保持打开，直到退款回调到达，这样账上永远不会出现
+                // 预约已取消、钱却还停在渠道那边的情况。
                 reservation.beginRefund();
                 return ReservationClosure.REFUND_PENDING;
             }

@@ -11,8 +11,9 @@ import com.arthur.labops.workorder.FaultWorkOrderRepository;
 import com.arthur.labops.workorder.WorkOrderStatus;
 
 /**
- * 按业务优先级同步设备状态：
- * RETIRED &gt; MAINTENANCE（存在未关闭工单）&gt; IN_USE（当前时段有已批准预约）&gt; AVAILABLE
+ * 根据当前占用设备的东西重新计算设备状态，优先级从高到低：
+ * RETIRED &gt; MAINTENANCE（有未关闭的工单让它下线）
+ * &gt; IN_USE（有已确认的预约覆盖当前时间）&gt; AVAILABLE。
  */
 @Service
 public class EquipmentStatusService {
@@ -37,18 +38,16 @@ public class EquipmentStatusService {
         }
 
         Instant now = Instant.now();
-        // Only work orders holding the equipment offline count. A student report
-        // leaves the equipment usable by design; deriving MAINTENANCE from every
-        // active work order would undo that on the next scheduled sync.
+        // 只有让设备下线的工单才算数。学生报修按设计不影响设备使用；如果每张
+        // 活跃工单都推出 MAINTENANCE，下一次定时同步就会把这个设计推翻。
         if (workOrderRepository.existsByEquipmentIdAndEquipmentTakenOfflineTrueAndStatusIn(
                 equipmentId, WorkOrderStatus.ACTIVE)) {
             equipment.forceStatus(EquipmentStatus.MAINTENANCE);
             return;
         }
-        // APPROVED (free) and PAID (settled) are the two confirmed forms of the same
-        // thing. AWAITING_PAYMENT holds the slot but must not read as IN_USE — nobody
-        // is using equipment that has not been paid for yet, and letting it do so
-        // would block retirement and fault reporting on an order that may time out.
+        // APPROVED（免费）和 PAID（已付款）是同一件事的两种已确认形态。
+        // AWAITING_PAYMENT 占着时段，但不能算 IN_USE：还没付钱就没人在用这台设备，
+        // 算成 IN_USE 会因为一个可能超时的订单挡住报废和故障报修。
         if (reservationRepository.existsByEquipmentIdAndStatusInAndStartTimeLessThanEqualAndEndTimeGreaterThan(
                 equipmentId, ReservationStatuses.CONFIRMED, now, now)) {
             equipment.forceStatus(EquipmentStatus.IN_USE);

@@ -25,9 +25,8 @@ public class ReservationDeadlineEventListener {
                 case DISARM -> expiryScheduler.cancel(event.kind(), event.reservationId(), event.deadline());
             }
         } catch (RuntimeException exception) {
-            // The transaction has already committed. Deadline bookkeeping is a
-            // best-effort optimisation on top of the DB compensation scan, so a
-            // broker failure here must not surface as a failed business call.
+            // 事务已经提交了。截止任务的登记只是叠加在数据库补偿扫描之上、尽力而为的优化，
+            // 所以这里 broker 出错不能表现为业务调用失败。
             log.warn("Reservation deadline {} failed kind={} reservationId={}",
                     event.action(), event.kind(), event.reservationId(), exception);
         }

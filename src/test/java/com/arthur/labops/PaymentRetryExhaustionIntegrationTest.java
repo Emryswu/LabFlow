@@ -103,8 +103,7 @@ class PaymentRetryExhaustionIntegrationTest {
 
     @Test
     void scheduledRetryAlsoCreatesOneTicketWhenTransportFailuresExhaustTheBudget() {
-        // Persist the first seven failed sends without queuing an immediate event;
-        // the scanner must perform the final send itself.
+        // 持久化前七次发送失败，但不排队立即发送的事件；最后一次发送必须由扫描自己完成。
         PaymentRequest request = new PaymentRequest(orderNo, refundKey, PaymentTransactionType.REFUND, PRICE_CENTS);
         for (int attempt = 0; attempt < 7; attempt++) {
             assertThat(request.markFailed("previous transport failure")).isFalse();

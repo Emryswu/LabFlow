@@ -1,33 +1,21 @@
 package com.arthur.labops.workorder;
 
 import java.time.Instant;
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import com.arthur.labops.audit.AuditLogService;
 import com.arthur.labops.common.BusinessException;
 import com.arthur.labops.equipment.Equipment;
 import com.arthur.labops.equipment.EquipmentRepository;
 import com.arthur.labops.equipment.EquipmentStatus;
 import com.arthur.labops.equipment.EquipmentStatusService;
-import com.arthur.labops.audit.AuditLogService;
-import com.arthur.labops.payment.PaymentIdempotency;
-import com.arthur.labops.payment.PaymentOrder;
-import com.arthur.labops.payment.PaymentOrderRepository;
-import com.arthur.labops.payment.PaymentRequest;
-import com.arthur.labops.payment.PaymentRequestRepository;
-import com.arthur.labops.payment.PaymentRequestStatus;
-import com.arthur.labops.payment.PaymentTransactionType;
-import com.arthur.labops.payment.reconcile.PaymentDiscrepancyTicketService;
 import com.arthur.labops.reservation.Reservation;
 import com.arthur.labops.reservation.ReservationClosure;
 import com.arthur.labops.reservation.ReservationClosureService;
@@ -39,78 +27,62 @@ import com.arthur.labops.user.PlatformUser;
 import com.arthur.labops.user.PlatformUserRepository;
 import com.arthur.labops.user.UserRole;
 
+/**
+ * 故障报修及其维修流程，以及共用同一张表、只有管理员能处理的支付差错工单流程。
+ *
+ * <p>老师或管理员报修会立即让设备下线，并取消该设备上所有未关闭的预约（已付款的
+ * 会退款）。学生报修只取消这个学生自己的预约。指派或认领工单也会让设备下线；
+ * 关闭或取消工单后，由 {@link EquipmentStatusService#sync} 让设备恢复。
+ */
 @Service
 public class WorkOrderService {
 
     private static final Set<WorkOrderStatus> ACTIVE_STATUSES = WorkOrderStatus.ACTIVE;
 
     /**
-     * Every reservation a fault report has to deal with, money included. Taking
-     * equipment offline must not skip a paid reservation — that would leave the
-     * user without the equipment and without their money.
+     * 故障报修需要处理的所有预约，包括涉及钱的。让设备下线时不能跳过已付款的预约，
+     * 否则用户既没了设备，也没了钱。
      */
     private static final Set<ReservationStatus> OPEN_RESERVATIONS = ReservationStatuses.OPEN;
-
-    private static final Map<WorkOrderStatus, Set<WorkOrderStatus>> ALLOWED_TRANSITIONS = Map.of(
-            WorkOrderStatus.SUBMITTED, EnumSet.of(WorkOrderStatus.ASSIGNED, WorkOrderStatus.CANCELLED),
-            WorkOrderStatus.ASSIGNED, EnumSet.of(WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.CANCELLED),
-            WorkOrderStatus.IN_PROGRESS, EnumSet.of(WorkOrderStatus.RESOLVED),
-            WorkOrderStatus.RESOLVED, EnumSet.of(WorkOrderStatus.CLOSED, WorkOrderStatus.IN_PROGRESS),
-            WorkOrderStatus.CLOSED, EnumSet.noneOf(WorkOrderStatus.class),
-            WorkOrderStatus.CANCELLED, EnumSet.noneOf(WorkOrderStatus.class));
-
-    /**
-     * Accounting discrepancies share the table, not the repair workflow. They are
-     * admin-only and never get an equipment technician assignee, because assigning
-     * a normal repair ticket is also the operation that takes equipment offline.
-     */
-    private static final Map<WorkOrderStatus, Set<WorkOrderStatus>> PAYMENT_DISCREPANCY_TRANSITIONS = Map.of(
-            WorkOrderStatus.SUBMITTED, EnumSet.of(WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.CANCELLED),
-            WorkOrderStatus.ASSIGNED, EnumSet.noneOf(WorkOrderStatus.class),
-            WorkOrderStatus.IN_PROGRESS, EnumSet.of(WorkOrderStatus.RESOLVED, WorkOrderStatus.CANCELLED),
-            WorkOrderStatus.RESOLVED, EnumSet.of(WorkOrderStatus.CLOSED, WorkOrderStatus.IN_PROGRESS),
-            WorkOrderStatus.CLOSED, EnumSet.noneOf(WorkOrderStatus.class),
-            WorkOrderStatus.CANCELLED, EnumSet.noneOf(WorkOrderStatus.class));
 
     private final EquipmentRepository equipmentRepository;
     private final FaultWorkOrderRepository workOrderRepository;
     private final ReservationRepository reservationRepository;
-    private final PaymentOrderRepository paymentOrderRepository;
-    private final PaymentRequestRepository paymentRequestRepository;
     private final PlatformUserRepository userRepository;
     private final CurrentUserService currentUserService;
     private final AuditLogService auditLogService;
     private final EquipmentStatusService equipmentStatusService;
     private final ReservationClosureService closureService;
+    private final DiscrepancyRefundSettler discrepancyRefundSettler;
 
     public WorkOrderService(EquipmentRepository equipmentRepository,
                             FaultWorkOrderRepository workOrderRepository,
                             ReservationRepository reservationRepository,
-                            PaymentOrderRepository paymentOrderRepository,
-                            PaymentRequestRepository paymentRequestRepository,
                             PlatformUserRepository userRepository,
                             CurrentUserService currentUserService,
                             AuditLogService auditLogService,
                             EquipmentStatusService equipmentStatusService,
-                            ReservationClosureService closureService) {
+                            ReservationClosureService closureService,
+                            DiscrepancyRefundSettler discrepancyRefundSettler) {
         this.equipmentRepository = equipmentRepository;
         this.workOrderRepository = workOrderRepository;
         this.reservationRepository = reservationRepository;
-        this.paymentOrderRepository = paymentOrderRepository;
-        this.paymentRequestRepository = paymentRequestRepository;
         this.userRepository = userRepository;
         this.currentUserService = currentUserService;
         this.auditLogService = auditLogService;
         this.equipmentStatusService = equipmentStatusService;
         this.closureService = closureService;
+        this.discrepancyRefundSettler = discrepancyRefundSettler;
     }
+
+    // ---------------------------------------------------------------- 报修
 
     @Transactional
     public WorkOrderResponse create(CreateWorkOrderRequest request) {
         PlatformUser reporter = currentUserService.getRequiredUser();
         Equipment equipment = lockReportableEquipment(request.equipmentId());
 
-        boolean privileged = privilegedReporter(reporter);
+        boolean privileged = isPrivilegedReporter(reporter);
         int cancelledReservations = privileged
                 ? takeEquipmentOffline(equipment, reporter)
                 : cancelOwnOpenReservations(equipment.getId(), reporter);
@@ -121,9 +93,52 @@ public class WorkOrderService {
         return WorkOrderResponse.from(saved);
     }
 
+    private Equipment lockReportableEquipment(Long equipmentId) {
+        Equipment equipment = equipmentRepository.findByIdForUpdate(equipmentId)
+                .orElseThrow(() -> BusinessException.notFound("EQUIPMENT_NOT_FOUND", "设备不存在"));
+        if (equipment.getStatus() == EquipmentStatus.RETIRED) {
+            throw BusinessException.conflict("EQUIPMENT_RETIRED", "已退役设备不能创建故障工单");
+        }
+        if (workOrderRepository.existsByEquipmentIdAndCategoryAndStatusIn(
+                equipment.getId(), WorkOrderCategory.FAULT, ACTIVE_STATUSES)) {
+            throw BusinessException.conflict("ACTIVE_WORK_ORDER_EXISTS", "该设备已有未关闭的故障工单");
+        }
+        return equipment;
+    }
+
+    private static boolean isPrivilegedReporter(PlatformUser actor) {
+        return actor.getRole() == UserRole.ADMIN || actor.getRole() == UserRole.TEACHER;
+    }
+
+    private FaultWorkOrder saveWorkOrder(Equipment equipment, PlatformUser reporter,
+                                         CreateWorkOrderRequest request, boolean privileged) {
+        FaultWorkOrder workOrder = new FaultWorkOrder(
+                equipment,
+                reporter.getId(),
+                reporter.getDisplayName(),
+                request.title().trim(),
+                request.description().trim(),
+                request.priority());
+        if (privileged) {
+            // 只有有权限的人报修才会让设备保持下线。学生报修不影响设备使用，下一次 sync()
+            // 运行后也必须保持这样。
+            workOrder.markEquipmentTakenOffline();
+        }
+        return workOrderRepository.save(workOrder);
+    }
+
+    private static String buildCreationDetail(Equipment equipment, int cancelledReservations) {
+        String detail = "设备 " + equipment.getCode() + " 报修";
+        return cancelledReservations > 0
+                ? detail + "，已取消冲突预约 " + cancelledReservations + " 条"
+                : detail;
+    }
+
+    // ---------------------------------------------------------------- 认领
+
     /**
-     * 维修员原子接单：仅能将 SUBMITTED 故障工单接给自己。
-     * 依赖悲观锁；并发下第二人得到 409。
+     * 技术员认领一张 SUBMITTED 状态的故障工单。行锁保证它是原子的：两个技术员同时认领时，
+     * 后到的会收到 409。
      */
     @Transactional
     public WorkOrderResponse claim(Long id) {
@@ -136,6 +151,29 @@ public class WorkOrderService {
                 "维修员主动接单");
         return WorkOrderResponse.from(locked.workOrder());
     }
+
+    private PlatformUser requireClaimingTechnician() {
+        PlatformUser actor = currentUserService.getRequiredUser();
+        if (actor.getRole() != UserRole.TECHNICIAN) {
+            throw BusinessException.forbidden("WORK_ORDER_CLAIM_FORBIDDEN", "只有维修员可以主动接单");
+        }
+        if (!actor.isEnabled()) {
+            throw BusinessException.forbidden("ASSIGNEE_DISABLED", "当前账号已停用");
+        }
+        return actor;
+    }
+
+    private static void ensureClaimableFaultOrder(FaultWorkOrder workOrder) {
+        if (workOrder.getCategory() != WorkOrderCategory.FAULT) {
+            throw BusinessException.forbidden(
+                    "WORK_ORDER_CATEGORY_FORBIDDEN", "对账差异工单由管理员处理，不能进入维修员接单流程");
+        }
+        if (workOrder.getStatus() != WorkOrderStatus.SUBMITTED) {
+            throw BusinessException.conflict("WORK_ORDER_ALREADY_CLAIMED", "工单已被接单或状态不可接");
+        }
+    }
+
+    // ---------------------------------------------------------------- 推进流程
 
     @Transactional
     public WorkOrderResponse transition(Long id, TransitionWorkOrderRequest request) {
@@ -157,89 +195,13 @@ public class WorkOrderService {
         return WorkOrderResponse.from(workOrder);
     }
 
-    @Transactional(readOnly = true)
-    public Page<WorkOrderResponse> findAll(WorkOrderStatus status, WorkOrderPriority priority,
-                                           Long equipmentId, Pageable pageable) {
-        PlatformUser actor = currentUserService.getRequiredUser();
-        Specification<FaultWorkOrder> specification = buildQuerySpecification(status, priority, equipmentId, actor);
-        return workOrderRepository.findAll(specification, pageable).map(WorkOrderResponse::from);
-    }
-
-    private Equipment lockReportableEquipment(Long equipmentId) {
-        Equipment equipment = equipmentRepository.findByIdForUpdate(equipmentId)
-                .orElseThrow(() -> new BusinessException(
-                        "EQUIPMENT_NOT_FOUND", "设备不存在", HttpStatus.NOT_FOUND));
-        if (equipment.getStatus() == EquipmentStatus.RETIRED) {
-            throw new BusinessException(
-                    "EQUIPMENT_RETIRED", "已退役设备不能创建故障工单", HttpStatus.CONFLICT);
-        }
-        if (workOrderRepository.existsByEquipmentIdAndCategoryAndStatusIn(
-                equipment.getId(), WorkOrderCategory.FAULT, ACTIVE_STATUSES)) {
-            throw new BusinessException(
-                    "ACTIVE_WORK_ORDER_EXISTS", "该设备已有未关闭的故障工单", HttpStatus.CONFLICT);
-        }
-        return equipment;
-    }
-
-    private FaultWorkOrder saveWorkOrder(Equipment equipment, PlatformUser reporter,
-                                         CreateWorkOrderRequest request, boolean privileged) {
-        FaultWorkOrder workOrder = new FaultWorkOrder(
-                equipment,
-                reporter.getId(),
-                reporter.getDisplayName(),
-                request.title().trim(),
-                request.description().trim(),
-                request.priority());
-        if (privileged) {
-            // Only a privileged report holds the equipment offline. A student report
-            // leaves it usable, and must keep doing so when sync() next runs.
-            workOrder.markEquipmentTakenOffline();
-        }
-        return workOrderRepository.save(workOrder);
-    }
-
-    private static String buildCreationDetail(Equipment equipment, int cancelledReservations) {
-        String detail = "设备 " + equipment.getCode() + " 报修";
-        return cancelledReservations > 0
-                ? detail + "，已取消冲突预约 " + cancelledReservations + " 条"
-                : detail;
-    }
-
-    private PlatformUser requireClaimingTechnician() {
-        PlatformUser actor = currentUserService.getRequiredUser();
-        if (actor.getRole() != UserRole.TECHNICIAN) {
-            throw new BusinessException(
-                    "WORK_ORDER_CLAIM_FORBIDDEN", "只有维修员可以主动接单", HttpStatus.FORBIDDEN);
-        }
-        if (!actor.isEnabled()) {
-            throw new BusinessException(
-                    "ASSIGNEE_DISABLED", "当前账号已停用", HttpStatus.FORBIDDEN);
-        }
-        return actor;
-    }
-
-    private static void ensureClaimableFaultOrder(FaultWorkOrder workOrder) {
-        if (workOrder.getCategory() != WorkOrderCategory.FAULT) {
-            throw new BusinessException(
-                    "WORK_ORDER_CATEGORY_FORBIDDEN",
-                    "对账差异工单由管理员处理，不能进入维修员接单流程",
-                    HttpStatus.FORBIDDEN);
-        }
-        if (workOrder.getStatus() != WorkOrderStatus.SUBMITTED) {
-            throw new BusinessException(
-                    "WORK_ORDER_ALREADY_CLAIMED", "工单已被接单或状态不可接", HttpStatus.CONFLICT);
-        }
-    }
-
     private void applyStandardTransition(PlatformUser actor, Equipment equipment, FaultWorkOrder workOrder,
                                          WorkOrderStatus current, WorkOrderStatus target, Long requestedAssigneeId) {
-        if (!ALLOWED_TRANSITIONS.get(current).contains(target)) {
-            throw new BusinessException(
-                    "INVALID_WORK_ORDER_TRANSITION",
-                    "工单不能从 " + current + " 流转到 " + target,
-                    HttpStatus.CONFLICT);
+        if (!WorkOrderTransitions.faultAllows(current, target)) {
+            throw BusinessException.conflict(
+                    "INVALID_WORK_ORDER_TRANSITION", "工单不能从 " + current + " 流转到 " + target);
         }
-        assertTransitionAuthorized(actor, workOrder, target, requestedAssigneeId);
+        ensureTransitionAuthorized(actor, workOrder, target, requestedAssigneeId);
         if (target == WorkOrderStatus.ASSIGNED) {
             Long assigneeId = resolveAssigneeForAssignment(actor, requestedAssigneeId);
             assignWorkOrder(workOrder, equipment, assigneeId, actor);
@@ -248,159 +210,39 @@ public class WorkOrderService {
         }
     }
 
-    private void syncEquipmentIfClosed(WorkOrderStatus target, Long equipmentId) {
-        if (target == WorkOrderStatus.CLOSED || target == WorkOrderStatus.CANCELLED) {
-            workOrderRepository.flush();
-            equipmentStatusService.sync(equipmentId);
-        }
-    }
-
-    private static Specification<FaultWorkOrder> buildQuerySpecification(WorkOrderStatus status,
-                                                                         WorkOrderPriority priority,
-                                                                         Long equipmentId,
-                                                                         PlatformUser actor) {
-        Specification<FaultWorkOrder> specification = (root, query, builder) -> builder.conjunction();
-        if (status != null) {
-            specification = specification.and((root, query, builder) -> builder.equal(root.get("status"), status));
-        }
-        if (priority != null) {
-            specification = specification.and((root, query, builder) -> builder.equal(root.get("priority"), priority));
-        }
-        if (equipmentId != null) {
-            specification = specification.and((root, query, builder) ->
-                    builder.equal(root.get("equipment").get("id"), equipmentId));
-        }
-        return scopeByRole(specification, actor);
-    }
-
-    private static Specification<FaultWorkOrder> scopeByRole(Specification<FaultWorkOrder> specification,
-                                                             PlatformUser actor) {
-        if (actor.getRole() == UserRole.TECHNICIAN) {
-            return specification.and(WorkOrderSpecifications.visibleToTechnician(actor.getId()));
-        }
-        if (actor.getRole() == UserRole.ADMIN) {
-            return specification;
-        }
-        Specification<FaultWorkOrder> faultOnly = specification.and((root, query, builder) ->
-                builder.equal(root.get("category"), WorkOrderCategory.FAULT));
-        if (actor.getRole() == UserRole.STUDENT) {
-            return faultOnly.and((root, query, builder) ->
-                    builder.equal(root.get("reporterId"), actor.getId()));
-        }
-        return faultOnly;
-    }
-
-    private WorkOrderResponse transitionPaymentDiscrepancy(PlatformUser actor,
-                                                           Equipment equipment,
-                                                           FaultWorkOrder workOrder,
-                                                           WorkOrderStatus current,
-                                                           WorkOrderStatus target,
-                                                           Long requestedAssigneeId) {
-        validateDiscrepancyTransition(actor, current, target, requestedAssigneeId);
-        workOrder.transitionTo(target);
-        if (target == WorkOrderStatus.CLOSED) {
-            settleRefundingReservationIfApplicable(actor, equipment, workOrder);
-        }
-        auditLogService.record(actor, "WORK_ORDER_" + target.name(), "WORK_ORDER", workOrder.getId(),
-                "对账差异工单从 " + current + " 流转到 " + target);
-        return WorkOrderResponse.from(workOrder);
-    }
-
-    private static void validateDiscrepancyTransition(PlatformUser actor, WorkOrderStatus current,
-                                                      WorkOrderStatus target, Long requestedAssigneeId) {
-        if (actor.getRole() != UserRole.ADMIN) {
-            throw new BusinessException(
-                    "WORK_ORDER_CATEGORY_FORBIDDEN", "对账差异工单仅由管理员处理", HttpStatus.FORBIDDEN);
-        }
-        if (requestedAssigneeId != null) {
-            throw new BusinessException(
-                    "PAYMENT_DISCREPANCY_ASSIGNEE_FORBIDDEN",
-                    "对账差异工单不进入维修员派单流程",
-                    HttpStatus.BAD_REQUEST);
-        }
-        if (!PAYMENT_DISCREPANCY_TRANSITIONS.get(current).contains(target)) {
-            throw new BusinessException(
-                    "INVALID_WORK_ORDER_TRANSITION",
-                    "对账差异工单不能从 " + current + " 流转到 " + target,
-                    HttpStatus.CONFLICT);
-        }
-    }
-
-    private void settleRefundingReservationIfApplicable(PlatformUser actor, Equipment equipment, FaultWorkOrder workOrder) {
-        PaymentRequest haltedRefund = findHaltedCancellationRefund(workOrder);
-        if (haltedRefund == null) {
-            return;
-        }
-        PaymentOrder order = paymentOrderRepository.findByOrderNo(haltedRefund.getOrderNo()).orElse(null);
-        if (order == null || !Objects.equals(order.getEquipmentId(), equipment.getId())) {
-            return;
-        }
-        Reservation reservation = reservationRepository.findByIdForUpdate(order.getReservationId()).orElse(null);
-        if (reservation != null && reservation.getStatus() == ReservationStatus.REFUNDING) {
-            reservation.completeRefund();
-            auditLogService.record(actor, "RESERVATION_CANCELLED", "RESERVATION", reservation.getId(),
-                    "差账工单 #" + workOrder.getId() + " 已关闭，退款核销完成");
-        }
-    }
-
-    private PaymentRequest findHaltedCancellationRefund(FaultWorkOrder workOrder) {
-        String key = workOrder.getDiscrepancyKey();
-        if (key == null || !key.startsWith(PaymentDiscrepancyTicketService.OUTBOUND_KEY_PREFIX)) {
-            return null;
-        }
-        String idempotencyKey = key.substring(PaymentDiscrepancyTicketService.OUTBOUND_KEY_PREFIX.length());
-        if (idempotencyKey.isBlank()) {
-            return null;
-        }
-        return paymentRequestRepository.findByIdempotencyKey(idempotencyKey)
-                .filter(request -> request.getType() == PaymentTransactionType.REFUND)
-                .filter(request -> PaymentIdempotency.cancellationRefund(request.getOrderNo()).equals(idempotencyKey))
-                .filter(request -> request.getStatus() == PaymentRequestStatus.ABANDONED
-                        || request.getStatus() == PaymentRequestStatus.OBSOLETE)
-                .orElse(null);
-    }
-
     /**
-     * 权限模型：
-     * - 管理员：可派给任意维修员、取消、处理任意故障工单；对账差异走独立 admin-only 流程
-     * - 维修员：可主动接故障单（claim）；派单接口只能指定自己；处理仅限自己的故障单；不可取消
+     * 谁可以推进故障工单：
+     * <ul>
+     *   <li>管理员：指派给任意技术员、取消，以及处理任何故障工单。
+     *       支付差错有自己的仅管理员流程。</li>
+     *   <li>技术员：认领故障工单，通过这个接口只能指派给自己，只能处理指派给自己的工单，
+     *       不能取消。</li>
+     * </ul>
      */
-    private void assertTransitionAuthorized(PlatformUser actor, FaultWorkOrder workOrder,
+    private void ensureTransitionAuthorized(PlatformUser actor, FaultWorkOrder workOrder,
                                             WorkOrderStatus target, Long requestedAssigneeId) {
         if (actor.getRole() == UserRole.ADMIN) {
             return;
         }
         if (actor.getRole() != UserRole.TECHNICIAN) {
-            throw new BusinessException(
-                    "WORK_ORDER_FORBIDDEN", "当前角色无权操作工单", HttpStatus.FORBIDDEN);
+            throw BusinessException.forbidden("WORK_ORDER_FORBIDDEN", "当前角色无权操作工单");
         }
         if (target == WorkOrderStatus.CANCELLED) {
-            throw new BusinessException(
-                    "WORK_ORDER_CANCEL_FORBIDDEN",
-                    "只有管理员可以取消工单",
-                    HttpStatus.FORBIDDEN);
+            throw BusinessException.forbidden("WORK_ORDER_CANCEL_FORBIDDEN", "只有管理员可以取消工单");
         }
         if (target == WorkOrderStatus.ASSIGNED) {
-            // 维修员通过 status 接口只能接给自己；推荐使用 /claim
+            // 通过状态接口，技术员只能把工单指派给自己；平时用 /claim。
             if (workOrder.getStatus() != WorkOrderStatus.SUBMITTED) {
-                throw new BusinessException(
-                        "WORK_ORDER_ALREADY_CLAIMED",
-                        "工单已被接单或状态不可接",
-                        HttpStatus.CONFLICT);
+                throw BusinessException.conflict("WORK_ORDER_ALREADY_CLAIMED", "工单已被接单或状态不可接");
             }
             if (requestedAssigneeId != null && !Objects.equals(requestedAssigneeId, actor.getId())) {
-                throw new BusinessException(
-                        "WORK_ORDER_CLAIM_SELF_ONLY",
-                        "维修员只能将工单接给自己，不能指定其他维修员",
-                        HttpStatus.FORBIDDEN);
+                throw BusinessException.forbidden(
+                        "WORK_ORDER_CLAIM_SELF_ONLY", "维修员只能将工单接给自己，不能指定其他维修员");
             }
             return;
         }
         if (!Objects.equals(workOrder.getAssigneeId(), actor.getId())) {
-            throw new BusinessException(
-                    "WORK_ORDER_NOT_ASSIGNED",
-                    "只能处理分配给自己的工单",
-                    HttpStatus.FORBIDDEN);
+            throw BusinessException.forbidden("WORK_ORDER_NOT_ASSIGNED", "只能处理分配给自己的工单");
         }
     }
 
@@ -413,43 +255,85 @@ public class WorkOrderService {
 
     private Long requireTechnicianAssignee(Long assigneeId) {
         if (assigneeId == null) {
-            throw new BusinessException(
-                    "ASSIGNEE_REQUIRED", "派单时必须指定维修人员", HttpStatus.BAD_REQUEST);
+            throw BusinessException.badRequest("ASSIGNEE_REQUIRED", "派单时必须指定维修人员");
         }
         PlatformUser assignee = userRepository.findById(assigneeId)
-                .orElseThrow(() -> new BusinessException(
-                        "ASSIGNEE_NOT_FOUND", "指定的维修人员不存在", HttpStatus.BAD_REQUEST));
+                .orElseThrow(() -> BusinessException.badRequest(
+                        "ASSIGNEE_NOT_FOUND", "指定的维修人员不存在"));
         if (assignee.getRole() != UserRole.TECHNICIAN) {
-            throw new BusinessException(
-                    "ASSIGNEE_NOT_TECHNICIAN", "只能派给维修员角色", HttpStatus.BAD_REQUEST);
+            throw BusinessException.badRequest("ASSIGNEE_NOT_TECHNICIAN", "只能派给维修员角色");
         }
         if (!assignee.isEnabled()) {
-            throw new BusinessException(
-                    "ASSIGNEE_DISABLED", "该维修员账号已停用", HttpStatus.BAD_REQUEST);
+            throw BusinessException.badRequest("ASSIGNEE_DISABLED", "该维修员账号已停用");
         }
         return assignee.getId();
     }
 
-    /** Acquires pessimistic locks in global Equipment -> FaultWorkOrder order. */
+    private void syncEquipmentIfClosed(WorkOrderStatus target, Long equipmentId) {
+        if (target == WorkOrderStatus.CLOSED || target == WorkOrderStatus.CANCELLED) {
+            workOrderRepository.flush();
+            equipmentStatusService.sync(equipmentId);
+        }
+    }
+
+    private WorkOrderResponse transitionPaymentDiscrepancy(PlatformUser actor,
+                                                           Equipment equipment,
+                                                           FaultWorkOrder workOrder,
+                                                           WorkOrderStatus current,
+                                                           WorkOrderStatus target,
+                                                           Long requestedAssigneeId) {
+        ensureDiscrepancyTransitionAllowed(actor, current, target, requestedAssigneeId);
+        workOrder.transitionTo(target);
+        if (target == WorkOrderStatus.CLOSED) {
+            discrepancyRefundSettler.settleIfRefundHalted(actor, equipment, workOrder);
+        }
+        auditLogService.record(actor, "WORK_ORDER_" + target.name(), "WORK_ORDER", workOrder.getId(),
+                "对账差异工单从 " + current + " 流转到 " + target);
+        return WorkOrderResponse.from(workOrder);
+    }
+
+    private static void ensureDiscrepancyTransitionAllowed(PlatformUser actor, WorkOrderStatus current,
+                                                      WorkOrderStatus target, Long requestedAssigneeId) {
+        if (actor.getRole() != UserRole.ADMIN) {
+            throw BusinessException.forbidden("WORK_ORDER_CATEGORY_FORBIDDEN", "对账差异工单仅由管理员处理");
+        }
+        if (requestedAssigneeId != null) {
+            throw BusinessException.badRequest(
+                    "PAYMENT_DISCREPANCY_ASSIGNEE_FORBIDDEN", "对账差异工单不进入维修员派单流程");
+        }
+        if (!WorkOrderTransitions.discrepancyAllows(current, target)) {
+            throw BusinessException.conflict(
+                    "INVALID_WORK_ORDER_TRANSITION", "对账差异工单不能从 " + current + " 流转到 " + target);
+        }
+    }
+
+    // ---------------------------------------------------------------- 列表
+
+    @Transactional(readOnly = true)
+    public Page<WorkOrderResponse> findAll(WorkOrderStatus status, WorkOrderPriority priority,
+                                           Long equipmentId, Pageable pageable) {
+        PlatformUser actor = currentUserService.getRequiredUser();
+        return workOrderRepository.findAll(
+                WorkOrderSpecifications.search(status, priority, equipmentId, actor), pageable)
+                .map(WorkOrderResponse::from);
+    }
+
+    // ---------------------------------------------------------------- 以上各步共用
+
+    /** 按全局的 Equipment -> FaultWorkOrder 顺序获取悲观锁。 */
     private LockedWorkOrder lockEquipmentAndWorkOrder(Long workOrderId) {
         Long equipmentId = workOrderRepository.findEquipmentIdById(workOrderId)
-                .orElseThrow(() -> new BusinessException(
-                        "WORK_ORDER_NOT_FOUND", "故障工单不存在", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> BusinessException.notFound("WORK_ORDER_NOT_FOUND", "故障工单不存在"));
         Equipment equipment = equipmentRepository.findByIdForUpdate(equipmentId)
-                .orElseThrow(() -> new BusinessException(
-                        "EQUIPMENT_NOT_FOUND", "设备不存在", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> BusinessException.notFound("EQUIPMENT_NOT_FOUND", "设备不存在"));
         FaultWorkOrder workOrder = workOrderRepository.findByIdForUpdate(workOrderId)
-                .orElseThrow(() -> new BusinessException(
-                        "WORK_ORDER_NOT_FOUND", "故障工单不存在", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> BusinessException.notFound("WORK_ORDER_NOT_FOUND", "故障工单不存在"));
         return new LockedWorkOrder(equipment, workOrder);
     }
 
     private void assignWorkOrder(FaultWorkOrder workOrder, Equipment equipment, Long assigneeId, PlatformUser actor) {
         if (equipment.getStatus() == EquipmentStatus.RETIRED) {
-            throw new BusinessException(
-                    "EQUIPMENT_RETIRED",
-                    "已退役设备不能接单或派单",
-                    HttpStatus.CONFLICT);
+            throw BusinessException.conflict("EQUIPMENT_RETIRED", "已退役设备不能接单或派单");
         }
         workOrder.assign(assigneeId);
         takeEquipmentOfflineFor(workOrder, equipment, actor);
@@ -458,14 +342,9 @@ public class WorkOrderService {
     private record LockedWorkOrder(Equipment equipment, FaultWorkOrder workOrder) {
     }
 
-    private boolean privilegedReporter(PlatformUser actor) {
-        return actor.getRole() == UserRole.ADMIN || actor.getRole() == UserRole.TEACHER;
-    }
-
     /**
-     * An assigned work order always holds its equipment offline, so the flag is set
-     * regardless of the equipment's current status — otherwise closing this order
-     * would let sync() bring the equipment back while it is still under repair.
+     * 已指派的工单总是让设备保持下线，所以不管设备当前状态如何都设置这个标志；否则关闭
+     * 这张工单会让 sync() 在设备还在维修时就把它恢复。
      */
     private void takeEquipmentOfflineFor(FaultWorkOrder workOrder, Equipment equipment, PlatformUser actor) {
         workOrder.markEquipmentTakenOffline();
@@ -495,8 +374,7 @@ public class WorkOrderService {
             if (onlyRequesterId != null && !onlyRequesterId.equals(reservation.getRequesterId())) {
                 continue;
             }
-            // Same transition the owner's own cancel goes through, so a paid
-            // reservation refunds here too instead of being closed on the quiet.
+            // 和所有者自己取消走同一段状态流转，所以已付款的预约在这里也会退款，而不是被悄悄关闭。
             ReservationClosure closure = closureService.close(reservation, now);
             if (closure == ReservationClosure.NOT_CLOSEABLE) {
                 continue;

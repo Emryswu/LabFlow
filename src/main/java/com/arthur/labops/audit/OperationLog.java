@@ -2,14 +2,14 @@ package com.arthur.labops.audit;
 
 import java.time.Instant;
 
-import com.arthur.labops.user.PlatformUser;
-
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+
+import com.arthur.labops.user.PlatformUser;
 
 @Entity
 @Table(name = "operation_logs")

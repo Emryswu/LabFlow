@@ -16,9 +16,8 @@ import com.arthur.labops.payment.PaymentCallbackTokenValidator;
 import com.arthur.labops.payment.PaymentProperties;
 
 /**
- * Refuses to serve known demo credentials, a placeholder JWT secret, or the
- * simulated-channel callback token on a non-loopback bind. Local H2 on
- * 127.0.0.1 keeps the demo login experience.
+ * 监听在非回环地址上时，拒绝使用已知的演示账号、占位的 JWT 密钥，或模拟渠道的
+ * 回调令牌。本地 127.0.0.1 上跑 H2 时，演示登录体验保持不变。
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)

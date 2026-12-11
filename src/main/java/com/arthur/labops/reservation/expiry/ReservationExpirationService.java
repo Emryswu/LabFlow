@@ -31,9 +31,8 @@ public class ReservationExpirationService {
         this.auditLogService = auditLogService;
     }
 
-    // READ_COMMITTED: the routing read above the equipment lock would otherwise
-    // pin an InnoDB REPEATABLE READ snapshot, and sync() would then miss a
-    // reservation confirmed by whoever held the lock while this one waited.
+    // READ_COMMITTED：否则拿设备锁之前那次路由读会固定一个 InnoDB REPEATABLE READ
+    // 快照，sync() 就看不到本事务等锁期间由持锁者确认的预约。
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
     public boolean expireIfPending(Long reservationId) {
         Long equipmentId = reservationRepository.findEquipmentIdById(reservationId).orElse(null);

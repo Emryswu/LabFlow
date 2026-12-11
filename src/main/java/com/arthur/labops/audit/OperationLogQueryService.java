@@ -26,7 +26,7 @@ public class OperationLogQueryService {
                     builder.equal(root.get("actorUsername"), actorUsername.trim()));
         }
         if (actorRole != null && !actorRole.isBlank()) {
-            // Roles are stored as the enum name (STUDENT … ADMIN), or SYSTEM for automatic jobs.
+            // 角色按枚举名存储（STUDENT … ADMIN），自动任务记为 SYSTEM。
             String role = actorRole.trim().toUpperCase(Locale.ROOT);
             specification = specification.and((root, query, builder) ->
                     builder.equal(root.get("actorRole"), role));

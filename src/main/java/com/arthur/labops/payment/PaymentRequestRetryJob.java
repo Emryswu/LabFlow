@@ -12,15 +12,14 @@ import org.springframework.stereotype.Component;
 import com.arthur.labops.payment.reconcile.PaymentDiscrepancyTicketService;
 
 /**
- * Keeps trying the requests the channel has not accepted yet.
+ * 持续重试渠道还没接受的请求。
  *
- * <p>This is what makes a cancelled-and-paid reservation recoverable. Without it
- * a single failed outbound call strands the reservation in REFUNDING with the
- * money still at the channel — and reconciliation cannot find that, because the
- * request never arrived, so neither side has a refund and both sides agree.
+ * <p>正是它让“已取消又已付款”的预约能够恢复。没有它，一次出站调用失败就会让预约
+ * 卡在 REFUNDING，钱还在渠道那边，而对账发现不了：请求根本没送达，双方都没有
+ * 退款记录，两边账是平的。
  *
- * <p>Retrying is only safe because every attempt carries the same idempotency
- * key; without that this job would be a double-refund generator.
+ * <p>重试之所以安全，只因为每次尝试都带同一个幂等 key；否则这个任务就是重复退款
+ * 生成器。
  */
 @Component
 public class PaymentRequestRetryJob {
@@ -52,13 +51,12 @@ public class PaymentRequestRetryJob {
     }
 
     /**
-     * Backstop for the ticket an exhausted request should already have.
+     * 为用尽重试的请求兜底补上本该已有的工单。
      *
-     * <p>{@link PaymentDispatchService#attempt} raises it right after ABANDONED
-     * commits, but in a separate transaction: if that write fails, the request is
-     * out of {@link #retryDueRequests()} for good and the stuck money would have
-     * no human on it. Raising is idempotent on the request's discrepancy key, so
-     * racing the dispatch path at worst loses one insert to the unique index.
+     * <p>{@link PaymentDispatchService#attempt} 会在 ABANDONED 提交后马上生成工单，
+     * 但用的是独立事务：如果那次写入失败，这条请求就永远不在 {@link #retryDueRequests()}
+     * 里了，卡住的钱也没人管。按请求的差错 key 生成工单是幂等的，所以和发送路径
+     * 竞争时，最坏也只是有一次插入被唯一索引拒绝。
      */
     @Scheduled(fixedDelayString = "${labops.payment.outbound.retry-interval:30s}")
     public void raiseMissingAbandonedTickets() {

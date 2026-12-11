@@ -3,13 +3,13 @@ package com.arthur.labops.auth;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Map;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.StandardEnvironment;
-
-import java.util.Map;
 
 class JwtServiceProductionSecretTest {
 
@@ -17,7 +17,7 @@ class JwtServiceProductionSecretTest {
         StandardEnvironment environment = new StandardEnvironment() {
             @Override
             protected void customizePropertySources(MutablePropertySources propertySources) {
-                // keep defaults minimal
+                // 默认值保持最少
             }
         };
         if (profiles.length > 0) {

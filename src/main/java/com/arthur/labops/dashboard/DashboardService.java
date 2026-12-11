@@ -8,6 +8,8 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
+import jakarta.persistence.criteria.Predicate;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,12 +31,10 @@ import com.arthur.labops.workorder.WorkOrderPriority;
 import com.arthur.labops.workorder.WorkOrderSpecifications;
 import com.arthur.labops.workorder.WorkOrderStatus;
 
-import jakarta.persistence.criteria.Predicate;
-
 @Service
 public class DashboardService {
 
-    /** Two weeks: this week against the week before, for the cards' week-over-week change. */
+    /** 两周：本周和上周对比，用于卡片上的周环比。 */
     public static final int TREND_DAYS = 14;
 
     private final PlatformUserRepository userRepository;
@@ -71,8 +71,7 @@ public class DashboardService {
         EnumSet<WorkOrderPriority> highPriorities = EnumSet.of(
                 WorkOrderPriority.URGENT, WorkOrderPriority.HIGH);
         return new DashboardStatsResponse(
-                // Excludes the platform's own account: it is a foreign-key target for
-                // records the platform raises for itself, not a user of the platform.
+                // 排除平台自己的账号：它只是平台为自己生成的记录所指向的外键目标，不是平台用户。
                 userRepository.countByUsernameNot(SystemAccountInitializer.SYSTEM_USERNAME),
                 equipmentRepository.count(),
                 equipmentRepository.countByStatus(EquipmentStatus.AVAILABLE),
@@ -81,12 +80,12 @@ public class DashboardService {
                 equipmentRepository.countByStatus(EquipmentStatus.RETIRED),
                 reservationRepository.countByStatus(ReservationStatus.PENDING),
                 reservationRepository.countByStatus(ReservationStatus.APPROVED),
-                // Only reservations still on the calendar, counted on [today 00:00, tomorrow 00:00).
+                // 只统计仍在日程上的预约，区间为 [今天 00:00, 明天 00:00)。
                 reservationRepository.countByStartTimeGreaterThanEqualAndStartTimeLessThanAndStatusIn(
                         dayStart, dayEnd, ReservationStatuses.SCHEDULED),
                 workOrderRepository.countByStatusIn(openStatuses),
                 workOrderRepository.countByPriorityAndStatusIn(WorkOrderPriority.URGENT, openStatuses),
-                // Discrepancy tickets the reconciliation job raised and nobody has closed yet.
+                // 对账任务生成、还没人关闭的差错工单。
                 workOrderRepository.countByCategoryAndStatusIn(WorkOrderCategory.PAYMENT_DISCREPANCY, openStatuses),
                 reservationRepository.countByRequesterIdAndStatus(actor.getId(), ReservationStatus.PENDING),
                 reservationRepository.countByRequesterIdAndStatusIn(
@@ -101,10 +100,8 @@ public class DashboardService {
     }
 
     /**
-     * Per-day counts for the dashboard cards. Scoped like the list endpoints:
-     * students see their own reservations and fault reports, only admins see
-     * payment discrepancy tickets, and a technician's "resolved" series is the
-     * work they closed themselves.
+     * 看板卡片的每日计数。可见范围和列表接口一致：学生只看自己的预约和故障报修，
+     * 只有管理员能看到支付差错工单，技术员的“已解决”序列是他自己关闭的工单。
      */
     @Transactional(readOnly = true)
     public DashboardTrendsResponse getTrends() {
@@ -154,8 +151,8 @@ public class DashboardService {
     private static DashboardTrendQuery.Filter<FaultWorkOrder> workOrderScope(PlatformUser actor, boolean resolved) {
         return (root, builder) -> {
             List<Predicate> predicates = new ArrayList<>();
-            // Admins count every ticket, matching workOrdersOpen in the stats; everyone
-            // else never sees reconciliation tickets in their work-order list.
+            // 管理员统计所有工单，和统计数据里的 workOrdersOpen 保持一致；其他人在
+            // 工单列表里本来就看不到对账工单。
             if (actor.getRole() != UserRole.ADMIN) {
                 predicates.add(builder.equal(root.get("category"), WorkOrderCategory.FAULT));
             }

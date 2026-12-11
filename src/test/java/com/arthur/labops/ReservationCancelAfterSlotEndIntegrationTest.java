@@ -30,9 +30,8 @@ import com.arthur.labops.reservation.ReservationStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * A paid slot that has already ended has been used, so cancelling it must not
- * refund anything. The cut-off is the slot's end time itself, not whether the
- * completion job has happened to mark the booking COMPLETED yet.
+ * 已经结束的已付款时段算是用过了，所以取消它不能退任何钱。分界点就是时段的结束时间
+ * 本身，而不是完成任务有没有恰好已经把预约标为 COMPLETED。
  */
 @SpringBootTest(properties = {
         "labops.payment.window=10m",

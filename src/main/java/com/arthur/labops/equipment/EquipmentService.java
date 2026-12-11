@@ -6,12 +6,11 @@ import java.util.Set;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.arthur.labops.common.BusinessException;
 import com.arthur.labops.audit.AuditLogService;
+import com.arthur.labops.common.BusinessException;
 import com.arthur.labops.reservation.Reservation;
 import com.arthur.labops.reservation.ReservationRepository;
 import com.arthur.labops.reservation.ReservationStatus;
@@ -25,7 +24,7 @@ import com.arthur.labops.workorder.WorkOrderStatus;
 @Service
 public class EquipmentService {
 
-    /** Unsettled reservations block retirement — including the ones with money in flight. */
+    /** 未结清的预约会阻止报废，包括资金还在途中的那些。 */
     private static final Set<ReservationStatus> OPEN_RESERVATIONS = ReservationStatuses.OPEN;
     private static final Set<WorkOrderStatus> ACTIVE_FAULT_WORK_ORDERS = WorkOrderStatus.ACTIVE;
 
@@ -55,7 +54,7 @@ public class EquipmentService {
         PlatformUser actor = currentUserService.getRequiredUser();
         String code = request.code().trim().toUpperCase();
         if (equipmentRepository.existsByCode(code)) {
-            throw new BusinessException("EQUIPMENT_CODE_EXISTS", "设备编号已存在", HttpStatus.CONFLICT);
+            throw BusinessException.conflict("EQUIPMENT_CODE_EXISTS", "设备编号已存在");
         }
         Equipment equipment = new Equipment(
                 code,
@@ -80,9 +79,9 @@ public class EquipmentService {
     public EquipmentResponse update(Long id, UpdateEquipmentRequest request) {
         PlatformUser actor = currentUserService.getRequiredUser();
         Equipment equipment = equipmentRepository.findByIdForUpdate(id)
-                .orElseThrow(() -> new BusinessException("EQUIPMENT_NOT_FOUND", "设备不存在", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> BusinessException.notFound("EQUIPMENT_NOT_FOUND", "设备不存在"));
         if (equipment.getStatus() == EquipmentStatus.RETIRED) {
-            throw new BusinessException("EQUIPMENT_RETIRED", "已退役设备不能修改", HttpStatus.CONFLICT);
+            throw BusinessException.conflict("EQUIPMENT_RETIRED", "已退役设备不能修改");
         }
         equipment.updateProfile(
                 request.name().trim(),
@@ -105,32 +104,29 @@ public class EquipmentService {
     public EquipmentResponse retire(Long id) {
         PlatformUser actor = currentUserService.getRequiredUser();
         Equipment equipment = equipmentRepository.findByIdForUpdate(id)
-                .orElseThrow(() -> new BusinessException("EQUIPMENT_NOT_FOUND", "设备不存在", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> BusinessException.notFound("EQUIPMENT_NOT_FOUND", "设备不存在"));
         if (equipment.getStatus() == EquipmentStatus.RETIRED) {
-            throw new BusinessException("EQUIPMENT_ALREADY_RETIRED", "设备已退役", HttpStatus.CONFLICT);
+            throw BusinessException.conflict("EQUIPMENT_ALREADY_RETIRED", "设备已退役");
         }
         if (equipment.getStatus() == EquipmentStatus.IN_USE) {
-            throw new BusinessException("EQUIPMENT_IN_USE", "使用中的设备不能退役，请先完成预约", HttpStatus.CONFLICT);
+            throw BusinessException.conflict("EQUIPMENT_IN_USE", "使用中的设备不能退役，请先完成预约");
         }
         if (equipment.getStatus() == EquipmentStatus.MAINTENANCE) {
-            throw new BusinessException("EQUIPMENT_IN_MAINTENANCE", "维护中的设备不能退役，请先关闭工单", HttpStatus.CONFLICT);
+            throw BusinessException.conflict(
+                    "EQUIPMENT_IN_MAINTENANCE", "维护中的设备不能退役，请先关闭工单");
         }
-        // The actor lookup can establish a MySQL snapshot before the equipment lock is acquired.
-        // Use a locking read to see faults committed by its previous holder.
+        // 查询操作人时可能已经在 MySQL 里建立了快照，之后才拿到设备锁。
+        // 用加锁读，才能看到上一个持锁者提交的故障。
         if (workOrderRepository.findFirstByEquipmentIdAndCategoryAndStatusIn(
                 id, WorkOrderCategory.FAULT, ACTIVE_FAULT_WORK_ORDERS).isPresent()) {
-            throw new BusinessException(
-                    "EQUIPMENT_HAS_OPEN_WORK_ORDERS",
-                    "存在未关闭的故障工单，请先取消或关闭工单后再退役",
-                    HttpStatus.CONFLICT);
+            throw BusinessException.conflict(
+                    "EQUIPMENT_HAS_OPEN_WORK_ORDERS", "存在未关闭的故障工单，请先取消或关闭工单后再退役");
         }
         List<Reservation> open = reservationRepository.findByEquipmentIdAndStatusInForUpdate(
                 id, OPEN_RESERVATIONS);
         if (!open.isEmpty()) {
-            throw new BusinessException(
-                    "EQUIPMENT_HAS_OPEN_RESERVATIONS",
-                    "存在未关闭的预约（含待支付、已支付、退款中），请先取消或完成后再退役",
-                    HttpStatus.CONFLICT);
+            throw BusinessException.conflict(
+                    "EQUIPMENT_HAS_OPEN_RESERVATIONS", "存在未关闭的预约（含待支付、已支付、退款中），请先取消或完成后再退役");
         }
         equipment.retire();
         auditLogService.record(actor, "EQUIPMENT_RETIRED", "EQUIPMENT", equipment.getId(),
@@ -142,15 +138,14 @@ public class EquipmentService {
     public EquipmentResponse restore(Long id) {
         PlatformUser actor = currentUserService.getRequiredUser();
         Equipment equipment = equipmentRepository.findByIdForUpdate(id)
-                .orElseThrow(() -> new BusinessException("EQUIPMENT_NOT_FOUND", "设备不存在", HttpStatus.NOT_FOUND));
-        // Mirror retire()'s precondition. Equipment.restoreFromRetired throws
-        // IllegalStateException, which no handler maps — it would surface as a 500
-        // with an "Unhandled server exception" ERROR log for what is really a
-        // client-side conflict. Every entity state guard needs a BusinessException
-        // ahead of it here; the entity check stays as the second line of defence.
+                .orElseThrow(() -> BusinessException.notFound("EQUIPMENT_NOT_FOUND", "设备不存在"));
+        // 和 retire() 的前置条件对应。Equipment.restoreFromRetired 抛的是
+        // IllegalStateException，没有处理器映射它，会变成 500 并打一条
+        // "Unhandled server exception" 的 ERROR 日志，而这其实是客户端造成的冲突。
+        // 实体上的每个状态校验，在这里都要先有一个 BusinessException 挡在前面；
+        // 实体内的检查作为第二道防线保留。
         if (equipment.getStatus() != EquipmentStatus.RETIRED) {
-            throw new BusinessException(
-                    "EQUIPMENT_NOT_RETIRED", "仅已退役设备可恢复", HttpStatus.CONFLICT);
+            throw BusinessException.conflict("EQUIPMENT_NOT_RETIRED", "仅已退役设备可恢复");
         }
         equipment.restoreFromRetired();
         equipmentStatusService.sync(equipment.getId());
@@ -182,8 +177,8 @@ public class EquipmentService {
     }
 
     /**
-     * Options for the list's category filter. Kept apart from {@link #findAll} so a
-     * status filter or a page boundary never hides a category the user can pick.
+     * 列表类别筛选的选项。和 {@link #findAll} 分开，这样状态筛选或分页边界
+     * 永远不会把用户能选的类别藏起来。
      */
     @Transactional(readOnly = true)
     public List<String> findCategories() {

@@ -14,9 +14,8 @@ import com.arthur.labops.reservation.Reservation;
 import com.arthur.labops.reservation.ReservationRepository;
 
 /**
- * Closes confirmed reservations whose slot is over. Each one gets its own
- * transaction and takes the locks in the usual Equipment → Reservation order,
- * the same as approval, cancel and fault reporting.
+ * 关闭时段已结束的已确认预约。每个预约一个独立事务，按惯常的
+ * Equipment → Reservation 顺序加锁，和审批、取消、故障报修一致。
  */
 @Service
 public class ReservationCompletionService {
@@ -36,9 +35,8 @@ public class ReservationCompletionService {
         this.auditLogService = auditLogService;
     }
 
-    // READ_COMMITTED: the routing read above the equipment lock would otherwise
-    // pin an InnoDB REPEATABLE READ snapshot, and sync() would then miss a
-    // reservation confirmed by whoever held the lock while this one waited.
+    // READ_COMMITTED：否则拿设备锁之前那次路由读会固定一个 InnoDB REPEATABLE READ
+    // 快照，sync() 就看不到本事务等锁期间由持锁者确认的预约。
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
     public boolean completeIfEnded(Long reservationId, Instant now) {
         Long equipmentId = reservationRepository.findEquipmentIdById(reservationId).orElse(null);

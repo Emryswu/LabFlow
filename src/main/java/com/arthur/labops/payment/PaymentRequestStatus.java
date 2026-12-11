@@ -1,18 +1,17 @@
 package com.arthur.labops.payment;
 
 public enum PaymentRequestStatus {
-    /** Accepted locally, not yet acknowledged by the channel. */
+    /** 本地已接受，渠道还没确认。 */
     PENDING,
-    /** The channel accepted it. Callbacks are what settle the money; this only says it was sent. */
+    /** 渠道已接受。真正结清资金的是回调，这里只表示已经发出。 */
     SENT,
-    /** The last attempt failed. Still eligible for retry. */
+    /** 上一次尝试失败，仍可以重试。 */
     FAILED,
-    /** Retried past the limit. A discrepancy ticket has been raised for a human. */
+    /** 重试超过上限，已生成差错工单交给人工处理。 */
     ABANDONED,
     /**
-     * The intent no longer applies and must never be sent. An unpaid order that
-     * closed still owes nothing, and a retry that ignores that would charge for a
-     * reservation the platform has already given away.
+     * 这个意图已经不再适用，绝不能发送。未付款就关闭的订单什么都不欠，忽略这一点
+     * 去重试，就会为平台已经让出去的预约扣款。
      */
     OBSOLETE
 }

@@ -8,11 +8,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class SimulatedChannelProperties {
 
     public enum CallbackMode {
-        /** Deliver on the calling thread. Deterministic; the default for tests. */
+        /** 在调用线程上直接投递。结果确定，是测试的默认值。 */
         IMMEDIATE,
-        /** Hold callbacks until {@code deliverPending()} is called. Fully replayable. */
+        /** 攒着回调，直到调用 {@code deliverPending()}。可以完整重放。 */
         MANUAL,
-        /** Deliver after {@link #callbackDelay} via the shared task scheduler. */
+        /** 经过 {@link #callbackDelay} 后通过共享任务调度器投递。 */
         DELAYED
     }
 
@@ -20,7 +20,7 @@ public class SimulatedChannelProperties {
 
     private Duration callbackDelay = Duration.ofSeconds(2);
 
-    /** Where the T+1 settlement files are written. */
+    /** T+1 结算文件的写入位置。 */
     private String billDirectory = "target/channel-bills";
 
     public CallbackMode getCallbackMode() {

@@ -2,8 +2,6 @@ package com.arthur.labops.auth;
 
 import java.time.Instant;
 
-import com.arthur.labops.user.PlatformUser;
-
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -16,6 +14,8 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+
+import com.arthur.labops.user.PlatformUser;
 
 @Entity
 @Table(name = "refresh_token_families")
@@ -40,9 +40,9 @@ public class RefreshTokenFamily {
     private RefreshTokenRevokeReason revokeReason;
 
     /**
-     * Second-line lost-update detection. Family {@code PESSIMISTIC_WRITE} is the
-     * primary correctness guarantee on MySQL; {@code @Version} makes concurrent
-     * refresh writers fail on H2 where {@code FOR UPDATE} does not serialize.
+     * 第二道防线，检测丢失更新。在 MySQL 上，family 的 {@code PESSIMISTIC_WRITE}
+     * 是主要的正确性保证；H2 上 {@code FOR UPDATE} 不会串行化，靠 {@code @Version}
+     * 让并发刷新的写入方失败。
      */
     @Version
     private long version;
@@ -71,31 +71,15 @@ public class RefreshTokenFamily {
         this.currentTokenId = null;
     }
 
-    public Long getId() {
-        return id;
-    }
-
-    public PlatformUser getUser() {
-        return user;
-    }
-
-    public Long getCurrentTokenId() {
-        return currentTokenId;
-    }
+    public Long getId() { return id; }
+    public PlatformUser getUser() { return user; }
+    public Long getCurrentTokenId() { return currentTokenId; }
 
     public void setCurrentTokenId(Long currentTokenId) {
         this.currentTokenId = currentTokenId;
     }
 
-    public Instant getRevokedAt() {
-        return revokedAt;
-    }
-
-    public RefreshTokenRevokeReason getRevokeReason() {
-        return revokeReason;
-    }
-
-    public long getVersion() {
-        return version;
-    }
+    public Instant getRevokedAt() { return revokedAt; }
+    public RefreshTokenRevokeReason getRevokeReason() { return revokeReason; }
+    public long getVersion() { return version; }
 }

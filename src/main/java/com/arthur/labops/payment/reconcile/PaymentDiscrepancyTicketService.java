@@ -19,12 +19,10 @@ import com.arthur.labops.workorder.FaultWorkOrderRepository;
 import com.arthur.labops.workorder.WorkOrderPriority;
 
 /**
- * Turns reconciliation findings into work orders, reusing the fault work-order
- * table rather than growing a second ticketing system.
+ * 把对账发现的问题变成工单，复用故障工单表，而不是再搞一套工单系统。
  *
- * <p>A discrepancy ticket never sets {@code equipmentTakenOffline}: the books
- * disagreeing says nothing about whether the equipment works, and driving it to
- * MAINTENANCE would cancel innocent reservations over an accounting problem.
+ * <p>差错工单从不设置 {@code equipmentTakenOffline}：账对不上和设备能不能用毫无关系，
+ * 把设备推到 MAINTENANCE 会因为一个记账问题取消无辜的预约。
  */
 @Service
 public class PaymentDiscrepancyTicketService {
@@ -52,16 +50,14 @@ public class PaymentDiscrepancyTicketService {
     }
 
     /**
-     * Own transaction per ticket: one unmappable discrepancy (an order number the
-     * platform has never seen) must not roll back the tickets already raised for
-     * the rest of the bill.
+     * 每张工单一个独立事务：一条无法对应的差错（平台从没见过的订单号）不能把这份账单
+     * 其余部分已经生成的工单一起回滚。
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean raiseTicket(ReconciliationDiscrepancy discrepancy) {
         PaymentOrder order = orderRepository.findByOrderNo(discrepancy.orderNo()).orElse(null);
         if (order == null) {
-            // The channel settled an order number this platform never issued. There
-            // is no equipment to hang a ticket on, so the audit log is the record.
+            // 渠道结算了一个本平台从未开出的订单号。没有设备可以挂工单，所以只记审计日志。
             auditLogService.recordSystem("RECONCILIATION_UNKNOWN_ORDER", "PAYMENT", null,
                     "渠道账单出现未知订单号 " + discrepancy.orderNo() + "：" + discrepancy.detail());
             log.warn("Reconciliation found unknown order in channel bill orderNo={}", discrepancy.orderNo());
@@ -74,8 +70,8 @@ public class PaymentDiscrepancyTicketService {
             return false;
         }
 
-        // Fast path for the common case; the unique index below is what actually
-        // guarantees one ticket per finding, and the caller handles its violation.
+        // 常见情况的快速路径；真正保证每个问题只有一张工单的是下面的唯一索引，
+        // 违反唯一约束由调用方处理。
         if (workOrderRepository.existsByDiscrepancyKey(discrepancy.key())) {
             log.debug("Discrepancy ticket already exists key={}", discrepancy.key());
             return false;
@@ -97,10 +93,9 @@ public class PaymentDiscrepancyTicketService {
     }
 
     /**
-     * A request the channel never accepted, past its retry budget. Real money is
-     * owed or unclaimed and no automated path is left, so it becomes a ticket
-     * keyed by the request's own idempotency key — one ticket per stuck intent,
-     * however many times the job retries afterwards.
+     * 渠道始终没接受、重试预算已用尽的请求。真实的钱欠着或没人认领，也没有自动化路径
+     * 可走了，所以变成一张以请求自己的幂等 key 为键的工单：不管之后任务再重试多少次，
+     * 一个卡住的意图只对应一张工单。
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean raiseOutboundFailureTicket(com.arthur.labops.payment.PaymentRequest request) {
@@ -109,18 +104,15 @@ public class PaymentDiscrepancyTicketService {
     }
 
     /**
-     * An outbound request that has stopped for a reason no retry can resolve.
+     * 因为某种重试解决不了的原因而停下的出站请求。
      *
-     * <p>Retries running out is one such reason; the amount on the request no
-     * longer matching what the order owes is another, and a worse one — the
-     * platform is not entitled to guess whether an operator's out-of-band refund
-     * was meant to replace the one it queued. Both share the request's own key, so
-     * an intent that stalls twice still produces one ticket.
+     * <p>重试用尽是一种原因；请求上的金额和订单应付金额对不上是另一种，而且更糟：
+     * 平台无权去猜运营人员在系统外做的退款是否要替代它排队的那一笔。两者都用请求
+     * 自己的 key，所以一个意图停下两次也只产生一张工单。
      *
-     * <p>Runs in its own transaction, so the caller must not already hold a lock on
-     * the ticket's equipment row. Callers that do — the callback path locks
-     * equipment first — must use
-     * {@link #raiseOutboundHaltedTicketInCurrentTransaction} instead.
+     * <p>在独立事务中运行，所以调用方不能已经持有工单对应设备行的锁。持有这把锁的
+     * 调用方（回调路径最先锁设备）必须改用
+     * {@link #raiseOutboundHaltedTicketInCurrentTransaction}。
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean raiseOutboundHaltedTicket(com.arthur.labops.payment.PaymentRequest request, String reason) {
@@ -128,20 +120,16 @@ public class PaymentDiscrepancyTicketService {
     }
 
     /**
-     * The same ticket, written inside the caller's transaction.
+     * 同一张工单，但在调用方的事务里写入。
      *
-     * <p>Inserting a work order makes InnoDB take a shared lock on the referenced
-     * {@code equipment} row to check {@code fk_work_order_equipment}. A caller that
-     * already holds an exclusive lock on that row — {@code PaymentCallbackService}
-     * takes one before anything else — would block its own nested transaction,
-     * which can only finish once the outer one commits. That is a self-deadlock,
-     * and it resolves only when the lock wait times out.
+     * <p>插入工单时，InnoDB 会对被引用的 {@code equipment} 行加共享锁来检查
+     * {@code fk_work_order_equipment}。如果调用方已经持有这一行的排他锁
+     * （{@code PaymentCallbackService} 最先就会拿这把锁），就会阻塞自己的嵌套事务，
+     * 而嵌套事务要等外层提交才能结束。这是自己和自己死锁，只有等锁超时才会解开。
      *
-     * <p>Joining the caller's transaction avoids it: the lock is already held by
-     * this very transaction, so the foreign-key check is satisfied immediately. The
-     * cost is that a failure here now rolls the caller back, which on the callback
-     * path is what we want anyway — a rejection that produced neither a ticket nor
-     * a reopened request should not be recorded as handled.
+     * <p>加入调用方的事务就能避免：锁已经被同一个事务持有，外键检查立即满足。代价是
+     * 这里失败会让调用方一起回滚，而在回调路径上这正是我们想要的：一次既没生成工单、
+     * 也没重新打开请求的拒绝，不应该被记为已处理。
      */
     @Transactional(propagation = Propagation.REQUIRED)
     public boolean raiseOutboundHaltedTicketInCurrentTransaction(

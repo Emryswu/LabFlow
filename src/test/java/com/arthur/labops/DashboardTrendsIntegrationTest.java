@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import jakarta.persistence.EntityManager;
+
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,12 +37,9 @@ import com.arthur.labops.workorder.WorkOrderStatus;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import jakarta.persistence.EntityManager;
-
 /**
- * Rows are inserted inside the test transaction and rolled back afterwards.
- * Other test classes share the same database, so every assertion compares the
- * series before and after the inserts instead of absolute counts.
+ * 数据在测试事务里插入，结束后回滚。其他测试类共用同一个数据库，所以每个断言比较
+ * 的是插入前后序列的变化，而不是绝对数量。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -91,20 +90,20 @@ class DashboardTrendsIntegrationTest {
         Long technician2Id = userId("technician2");
         Long adminId = userId("admin");
 
-        // Student request submitted 2 days ago, starting next week (outside the window).
+        // 学生两天前提交的申请，下周开始（在窗口之外）。
         Reservation studentPending = reservation(equipment, studentId, "林知夏", daysFromToday(7));
         createdAt(studentPending, daysAgo(2));
-        // Teacher's approved booking: submitted 5 days ago, used 3 days ago.
+        // 老师的已批准预约：5 天前提交，3 天前使用。
         Reservation teacherApproved = reservation(equipment, teacherId, "周教授", daysAgo(3));
         teacherApproved.approve();
         reservationRepository.saveAndFlush(teacherApproved);
         createdAt(teacherApproved, daysAgo(5));
-        // Student cancelled a slot 3 days ago: still "created", never on the schedule.
+        // 学生 3 天前取消了一个时段：仍算“已创建”，但从不在日程上。
         Reservation studentCancelled = reservation(equipment, studentId, "林知夏", daysAgo(3));
         studentCancelled.cancel();
         reservationRepository.saveAndFlush(studentCancelled);
         createdAt(studentCancelled, daysAgo(3));
-        // Older than the window: must not show up anywhere.
+        // 早于窗口：哪里都不能出现。
         Reservation tooOld = reservation(equipment, teacherId, "周教授", daysAgo(20));
         createdAt(tooOld, daysAgo(20));
 
@@ -129,7 +128,7 @@ class DashboardTrendsIntegrationTest {
         assertThat(delta(teacherBefore, teacherAfter, "reservationsCreated"))
                 .isEqualTo(series(at(TODAY - 2, 1), at(TODAY - 3, 1), at(TODAY - 5, 1)));
         assertThat(delta(teacherBefore, teacherAfter, "reservationsScheduled")).isEqualTo(series(at(TODAY - 3, 1)));
-        // Reconciliation tickets stay out of non-admin work-order counts.
+        // 对账工单不计入非管理员的工单统计。
         assertThat(delta(teacherBefore, teacherAfter, "workOrdersCreated")).isEqualTo(series(at(TODAY, 1), at(TODAY - 6, 2)));
         assertThat(delta(teacherBefore, teacherAfter, "workOrdersResolved")).isEqualTo(series(at(TODAY - 1, 2)));
         assertThat(teacherAfter.get("paymentDiscrepanciesCreated")).isNull();
@@ -154,7 +153,7 @@ class DashboardTrendsIntegrationTest {
         return userRepository.findByUsername(username).orElseThrow().getId();
     }
 
-    /** Noon local time, {@code days} days ago: far from either midnight. */
+    /** {@code days} 天前的本地中午：离两个午夜都很远。 */
     private static Instant daysAgo(int days) {
         return daysFromToday(-days);
     }

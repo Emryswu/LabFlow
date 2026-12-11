@@ -17,10 +17,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 /**
- * The local scheduler's bookkeeping. Before {@code cancel} existed, every decided
- * or cancelled reservation left its task parked in the scheduler's queue until
- * the original instant — harmless when it fired, but unbounded growth in the
- * meantime, and the payment window would have doubled the rate.
+ * 本地调度器的登记逻辑。在有 {@code cancel} 之前，每个已审批或已取消的预约都会让任务
+ * 一直留在调度器队列里等到原定时间：触发时无害，但期间会无限增长，加上付款窗口后
+ * 增长速度还会翻倍。
  */
 class LocalReservationExpirySchedulerTest {
 
@@ -58,9 +57,8 @@ class LocalReservationExpirySchedulerTest {
     }
 
     /**
-     * A reservation can hold an approval deadline and later a payment deadline.
-     * Cancelling one must leave the other armed, or approving a reservation would
-     * silently disarm the payment window it just opened.
+     * 一个预约可能先有审批截止，之后再有付款截止。取消其中一个必须保留另一个，否则批准
+     * 预约会悄悄撤销它刚打开的付款窗口。
      */
     @Test
     void approvalAndPaymentDeadlinesAreTrackedIndependently() {

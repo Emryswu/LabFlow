@@ -7,9 +7,8 @@ import org.springframework.stereotype.Component;
 import com.arthur.labops.reservation.ReservationPaymentTimeoutService;
 
 /**
- * Single place that turns "deadline N of kind K fired" into the right state
- * transition, shared by the local scheduler, the RabbitMQ listener and the DB
- * compensation scan so all three routes cannot drift apart.
+ * 把“K 类型的第 N 个截止时间到了”转换成正确状态流转的唯一入口，本地调度器、
+ * RabbitMQ 监听器和数据库补偿扫描共用，三条路径不会各自跑偏。
  */
 @Component
 public class ReservationDeadlineHandler {

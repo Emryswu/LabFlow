@@ -5,8 +5,8 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Production must never fall back to baked-in demo secrets.
- * Access tokens are HS256-signed; secret must be long enough and non-placeholder.
+ * 生产环境绝不能退回到内置的演示密钥。
+ * 访问令牌用 HS256 签名；密钥必须够长，且不能是占位值。
  */
 public final class JwtSecretValidator {
 
@@ -23,7 +23,7 @@ public final class JwtSecretValidator {
     }
 
     /**
-     * Enforced when spring profile {@code production} is active.
+     * 启用 spring profile {@code production} 时强制检查。
      */
     public static void requireProductionSecret(String secret) {
         if (secret == null || secret.isBlank()) {

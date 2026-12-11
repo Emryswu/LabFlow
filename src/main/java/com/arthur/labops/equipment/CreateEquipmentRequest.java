@@ -1,11 +1,11 @@
 package com.arthur.labops.equipment;
 
-import jakarta.validation.constraints.NotBlank;
+import java.time.LocalDate;
+
 import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
-
-import java.time.LocalDate;
 
 public record CreateEquipmentRequest(
         @NotBlank @Size(max = 50) String code,
@@ -17,7 +17,7 @@ public record CreateEquipmentRequest(
         @Size(max = 80) String responsiblePerson,
         LocalDate purchaseDate,
         @Size(max = 500) String description,
-        /** Cents per hour. Omitted or zero means the equipment is free to reserve. */
+        /** 每小时价格，单位分。不填或为零表示免费预约。 */
         @PositiveOrZero @Max(Equipment.MAX_HOURLY_PRICE_CENTS) Long hourlyPriceCents
 ) {
     public CreateEquipmentRequest(String code, String name, String category, String location) {

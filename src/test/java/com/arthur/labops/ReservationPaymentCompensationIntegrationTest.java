@@ -25,8 +25,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
-import com.arthur.labops.audit.OperationLogRepository;
 import com.arthur.labops.audit.AuditLogService;
+import com.arthur.labops.audit.OperationLogRepository;
 import com.arthur.labops.equipment.Equipment;
 import com.arthur.labops.equipment.EquipmentRepository;
 import com.arthur.labops.equipment.EquipmentStatusService;
@@ -34,16 +34,16 @@ import com.arthur.labops.payment.PaymentOrderRepository;
 import com.arthur.labops.payment.PaymentOrderStatus;
 import com.arthur.labops.payment.PaymentService;
 import com.arthur.labops.reservation.Reservation;
-import com.arthur.labops.reservation.ReservationRepository;
 import com.arthur.labops.reservation.ReservationPaymentGateway;
 import com.arthur.labops.reservation.ReservationPaymentTimeoutService;
+import com.arthur.labops.reservation.ReservationRepository;
 import com.arthur.labops.reservation.ReservationStatus;
 import com.arthur.labops.reservation.ReservationStatuses;
-import com.arthur.labops.reservation.expiry.ReservationDeadlineKind;
 import com.arthur.labops.reservation.expiry.ReservationCompletionService;
+import com.arthur.labops.reservation.expiry.ReservationDeadlineKind;
+import com.arthur.labops.reservation.expiry.ReservationExpirationService;
 import com.arthur.labops.reservation.expiry.ReservationExpiryCompensationJob;
 import com.arthur.labops.reservation.expiry.ReservationExpiryScheduler;
-import com.arthur.labops.reservation.expiry.ReservationExpirationService;
 import com.arthur.labops.user.PlatformUser;
 import com.arthur.labops.user.PlatformUserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -99,7 +99,7 @@ class ReservationPaymentCompensationIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("RESERVATION_QUOTA_EXCEEDED"));
 
-        // Move the persisted deadline instead of sleeping; no timer was delivered.
+        // 直接改库里的截止时间而不是 sleep；没有投递任何定时器。
         jdbc.update("update equipment_reservations set payment_deadline = ? where id = ?",
                 Instant.now().minusSeconds(1), reservationId);
         compensationJob.expireOverduePendingReservations();
@@ -133,7 +133,7 @@ class ReservationPaymentCompensationIntegrationTest {
         Reservation paid = reservation("paid");
         paid.markPaid();
         paid = reservationRepository.saveAndFlush(paid);
-        // Even legacy data with a stale payment deadline must keep its paid status.
+        // 即使是付款截止时间已过期的旧数据，也必须保持已付款状态。
         jdbc.update("update equipment_reservations set payment_deadline = ? where id = ?",
                 Instant.now().minusSeconds(1), paid.getId());
         Reservation pending = reservationRepository.saveAndFlush(reservation("pending"));

@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Computes deterministic, ascending UTC-day shard keys for an equipment window.
+ * 为一台设备的时间窗口计算确定的、按 UTC 日期升序的分片 key。
  */
 final class ReservationLockKeys {
 
@@ -35,7 +35,7 @@ final class ReservationLockKeys {
             return List.of(equipmentKey);
         }
         long startDay = LocalDate.ofInstant(startTime, ZoneOffset.UTC).toEpochDay();
-        // Half-open [startTime, endTime): an endTime exactly at 00:00:00Z belongs to the preceding day.
+        // 半开区间 [startTime, endTime)：恰好在 00:00:00Z 的 endTime 属于前一天。
         Instant endInclusive = endTime.minusNanos(1L);
         long endDay = LocalDate.ofInstant(endInclusive, ZoneOffset.UTC).toEpochDay();
         long spanDays = endDay - startDay + 1L;

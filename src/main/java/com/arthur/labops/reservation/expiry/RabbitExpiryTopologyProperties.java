@@ -8,15 +8,13 @@ import java.util.TreeSet;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * RabbitMQ topology names and fixed time-bucket ladder for reservation expiry.
- * Overridable in tests so HOL integration tests do not share the production
- * work queue consumer.
+ * 预约过期使用的 RabbitMQ 拓扑名称和固定的时间桶阶梯。测试里可以覆盖，这样队首
+ * 阻塞的集成测试不会和生产环境的工作队列消费者共用。
  */
 @ConfigurationProperties(prefix = "labops.reservation-expiry.rabbit")
 public class RabbitExpiryTopologyProperties {
 
     public static final String DEFAULT_DELAY_QUEUE_PREFIX = "labops.reservation.expiry.delay.";
-    public static final String DEFAULT_PAYMENT_DELAY_QUEUE_PREFIX = "labops.reservation.payment.delay.";
     public static final String DEFAULT_EXPIRY_EXCHANGE = "labops.reservation.expiry.exchange";
     public static final String DEFAULT_EXPIRY_QUEUE = "labops.reservation.expiry.queue";
     public static final String DEFAULT_EXPIRY_ROUTING_KEY = "reservation.expire";
@@ -24,14 +22,13 @@ public class RabbitExpiryTopologyProperties {
     public static final String LEGACY_DELAY_EXCHANGE = "labops.reservation.expiry.delay.exchange";
 
     /**
-     * Fixed ladder of delay buckets (in milliseconds), giving O(1) total broker
-     * queues while keeping each queue's TTL uniform (no FIFO HOL blocking).
+     * 固定的延迟桶阶梯（毫秒），broker 上的队列总数是 O(1)，同时每个队列的 TTL 都一样
+     * （不会出现 FIFO 队首阻塞）。
      */
     public static final List<Long> DEFAULT_DELAY_BUCKETS_MS = List.of(
             100L, 500L, 1_000L, 5_000L, 15_000L, 60_000L, 300_000L, 900_000L, 3_600_000L);
 
     private String delayQueuePrefix = DEFAULT_DELAY_QUEUE_PREFIX;
-    private String paymentDelayQueuePrefix = DEFAULT_PAYMENT_DELAY_QUEUE_PREFIX;
     private String expiryExchange = DEFAULT_EXPIRY_EXCHANGE;
     private String expiryQueue = DEFAULT_EXPIRY_QUEUE;
     private String expiryRoutingKey = DEFAULT_EXPIRY_ROUTING_KEY;
@@ -43,14 +40,6 @@ public class RabbitExpiryTopologyProperties {
 
     public void setDelayQueuePrefix(String delayQueuePrefix) {
         this.delayQueuePrefix = delayQueuePrefix;
-    }
-
-    public String getPaymentDelayQueuePrefix() {
-        return paymentDelayQueuePrefix;
-    }
-
-    public void setPaymentDelayQueuePrefix(String paymentDelayQueuePrefix) {
-        this.paymentDelayQueuePrefix = paymentDelayQueuePrefix;
     }
 
     public String getExpiryExchange() {
@@ -90,8 +79,8 @@ public class RabbitExpiryTopologyProperties {
     }
 
     /**
-     * Selects the largest configured bucket {@code <= remainingMs}, or the smallest
-     * bucket when {@code remainingMs} is smaller than every configured bucket.
+     * 选出配置中 {@code <= remainingMs} 的最大桶；如果 {@code remainingMs} 比所有桶都小，
+     * 则选最小的桶。
      */
     public long selectBucketMs(long remainingMs) {
         List<Long> buckets = delayBucketsMs;
@@ -104,20 +93,6 @@ public class RabbitExpiryTopologyProperties {
             }
         }
         return selected;
-    }
-
-    @Deprecated
-    public String delayQueueName(long reservationId, long expiresAtEpochMs) {
-        return delayQueueName(ReservationDeadlineKind.APPROVAL, reservationId, expiresAtEpochMs);
-    }
-
-    /**
-     * @deprecated Replaced by O(1) time-bucketed shared delay queues ({@link #bucketQueueName(long)}).
-     */
-    @Deprecated
-    public String delayQueueName(ReservationDeadlineKind kind, long reservationId, long deadlineEpochMs) {
-        String prefix = kind == ReservationDeadlineKind.PAYMENT ? paymentDelayQueuePrefix : delayQueuePrefix;
-        return prefix + reservationId + "." + deadlineEpochMs;
     }
 
     private static List<Long> normalizeBuckets(List<Long> raw) {

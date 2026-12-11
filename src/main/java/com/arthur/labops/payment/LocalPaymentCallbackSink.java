@@ -8,17 +8,14 @@ import com.arthur.labops.payment.channel.ChannelCallbackSink;
 import com.arthur.labops.payment.channel.ChannelEntryType;
 
 /**
- * Delivers simulated-channel callbacks into the same service the HTTP endpoint
- * calls, so in-process and over-the-wire deliveries cannot diverge in how they
- * are deduplicated or applied.
+ * 把模拟渠道的回调送进 HTTP 接口调用的同一个服务，这样进程内投递和走网络的投递
+ * 在去重和入账方式上不会出现分歧。
  *
- * <p>The ingest is resolved lazily rather than injected. Money flows in a loop
- * here — the platform asks the channel to charge, the channel calls back into
- * the platform — and wiring that loop at construction time is a bean cycle:
- * channel → sink → ingest → callback service → dispatch → channel. Resolving the
- * callback target when a callback actually arrives matches what this really is
- * (a late-bound delivery address) and keeps the cycle out of the container,
- * rather than switching on {@code allow-circular-references} to hide it.
+ * <p>ingest 是延迟获取的，不是注入的。这里的资金流向是一个环：平台让渠道扣款，
+ * 渠道再回调平台。在构造时把这个环接起来就是 bean 循环依赖：
+ * channel → sink → ingest → callback service → dispatch → channel。
+ * 等回调真正到达时再解析回调目标，符合它的本质（一个后绑定的投递地址），
+ * 也让循环不进入容器，而不是打开 {@code allow-circular-references} 把它藏起来。
  */
 @Component
 public class LocalPaymentCallbackSink implements ChannelCallbackSink {

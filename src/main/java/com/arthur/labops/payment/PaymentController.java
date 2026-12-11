@@ -1,6 +1,7 @@
 package com.arthur.labops.payment;
 
-import org.springframework.http.HttpStatus;
+import jakarta.validation.Valid;
+
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -10,8 +11,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.arthur.labops.common.BusinessException;
-
-import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/payments")
@@ -32,15 +31,14 @@ public class PaymentController {
     }
 
     /**
-     * Channel callback endpoint. Unauthenticated in the Spring Security sense — a
-     * gateway has no platform account — so the shared token stands in for the
-     * signature verification a real integration would do.
+     * 渠道回调接口。从 Spring Security 的角度看不需要认证（网关没有平台账号），
+     * 所以用共享令牌代替真实对接时会做的签名验证。
      */
     @PostMapping("/callback")
     PaymentCallbackResult callback(@RequestHeader(name = CALLBACK_TOKEN_HEADER, required = false) String token,
                                    @Valid @RequestBody PaymentCallbackRequest request) {
         if (!PaymentCallbackTokenValidator.matchesPresentedToken(properties.getCallbackToken(), token)) {
-            throw new BusinessException("PAYMENT_CALLBACK_UNAUTHORIZED", "渠道回调校验失败", HttpStatus.UNAUTHORIZED);
+            throw BusinessException.unauthorized("PAYMENT_CALLBACK_UNAUTHORIZED", "渠道回调校验失败");
         }
         return callbackIngest.ingest(request);
     }

@@ -2,8 +2,6 @@ package com.arthur.labops.workorder;
 
 import java.time.Instant;
 
-import com.arthur.labops.equipment.Equipment;
-
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -16,6 +14,8 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+
+import com.arthur.labops.equipment.Equipment;
 
 @Entity
 @Table(name = "fault_work_orders")
@@ -62,29 +62,25 @@ public class FaultWorkOrder {
     private Instant resolvedAt;
 
     /**
-     * Whether this work order requires the equipment to stay offline.
+     * 这张工单是否要求设备保持下线。
      *
-     * <p>Student reports intentionally leave the equipment usable (only the
-     * reporter's own reservations are cancelled), so they must not drive
-     * {@link com.arthur.labops.equipment.EquipmentStatusService} to MAINTENANCE.
-     * Privileged reports and any assignment set this flag explicitly.
+     * <p>学生报修故意不影响设备使用（只取消报修人自己的预约），所以不能把
+     * {@link com.arthur.labops.equipment.EquipmentStatusService} 推到 MAINTENANCE。
+     * 有权限的人报修以及任何指派操作都会显式设置这个标志。
      */
     @Column(name = "equipment_taken_offline", nullable = false)
     private boolean equipmentTakenOffline;
 
     /**
-     * What kind of problem this ticket represents. Reconciliation reuses this
-     * table, and everything that predates it is a real equipment fault.
+     * 这张工单代表哪类问题。对账复用了这张表，在此之前的所有记录都是真实的设备故障。
      */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private WorkOrderCategory category = WorkOrderCategory.FAULT;
 
     /**
-     * Stable identity of the reconciliation discrepancy this ticket was raised
-     * for, null for fault reports. Carries a unique index: re-running
-     * reconciliation for the same day must not pile up duplicates, and the index
-     * is what enforces that rather than a read-then-write check.
+     * 这张工单对应的对账差错的稳定标识，故障报修时为 null。上面有唯一索引：同一天重跑
+     * 对账不能堆出重复工单，靠的是这个索引而不是先读后写的检查。
      */
     @Column(name = "discrepancy_key", length = 160)
     private String discrepancyKey;
@@ -96,8 +92,7 @@ public class FaultWorkOrder {
     }
 
     /**
-     * Reconciliation ticket. Never takes the equipment offline: a books problem
-     * says nothing about whether the microscope works.
+     * 对账工单。永远不会让设备下线：账对不上和显微镜能不能用毫无关系。
      */
     public static FaultWorkOrder discrepancy(Equipment equipment, Long systemReporterId, String discrepancyKey,
                                              String title, String description, WorkOrderPriority priority) {
@@ -108,7 +103,7 @@ public class FaultWorkOrder {
         return workOrder;
     }
 
-    /** Display name for tickets the platform raises for itself. */
+    /** 平台为自己生成的工单上显示的名称。 */
     public static final String SYSTEM_REPORTER_NAME = "对账任务";
 
     public FaultWorkOrder(Equipment equipment, Long reporterId, String reporterName,
@@ -130,7 +125,7 @@ public class FaultWorkOrder {
         this.updatedAt = Instant.now();
     }
 
-    /** Marks that the equipment is held offline for this work order. */
+    /** 标记设备因为这张工单而保持下线。 */
     public void markEquipmentTakenOffline() {
         this.equipmentTakenOffline = true;
         this.updatedAt = Instant.now();

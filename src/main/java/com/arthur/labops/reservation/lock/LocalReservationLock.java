@@ -21,21 +21,21 @@ public class LocalReservationLock implements ReservationLock {
     private final ConcurrentHashMap<String, ReentrantLock> locks = new ConcurrentHashMap<>();
 
     @Override
-    public <T> T execute(Long equipmentId, Supplier<T> action) {
-        return executeKeys(List.of(ReservationLockKeys.equipmentKey(EQUIPMENT_PREFIX, equipmentId)), action);
+    public <T> T withEquipmentLock(Long equipmentId, Supplier<T> action) {
+        return withLocks(List.of(ReservationLockKeys.equipmentKey(EQUIPMENT_PREFIX, equipmentId)), action);
     }
 
     @Override
-    public <T> T executeWindow(Long equipmentId, Instant startTime, Instant endTime, Supplier<T> action) {
-        return executeKeys(ReservationLockKeys.forWindow(EQUIPMENT_PREFIX, equipmentId, startTime, endTime), action);
+    public <T> T withSlotLocks(Long equipmentId, Instant startTime, Instant endTime, Supplier<T> action) {
+        return withLocks(ReservationLockKeys.forWindow(EQUIPMENT_PREFIX, equipmentId, startTime, endTime), action);
     }
 
     @Override
-    public <T> T executeUser(Long userId, Supplier<T> action) {
-        return executeKeys(List.of(ReservationLockKeys.userKey(USER_PREFIX, userId)), action);
+    public <T> T withUserLock(Long userId, Supplier<T> action) {
+        return withLocks(List.of(ReservationLockKeys.userKey(USER_PREFIX, userId)), action);
     }
 
-    private <T> T executeKeys(List<String> keys, Supplier<T> action) {
+    private <T> T withLocks(List<String> keys, Supplier<T> action) {
         Objects.requireNonNull(action, "action must not be null");
         List<ReentrantLock> acquired = new ArrayList<>(keys.size());
         try {

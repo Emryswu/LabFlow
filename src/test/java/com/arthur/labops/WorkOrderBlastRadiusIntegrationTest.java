@@ -24,16 +24,13 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * A non-privileged fault report deliberately leaves the equipment usable: only the
- * reporter's own reservations are cancelled and the equipment is not taken offline.
+ * 无特权的故障报修故意不影响设备使用：只取消报修人自己的预约，设备不下线。
  *
- * <p>That limit used to survive only until the next status sync. {@code sync()}
- * derived MAINTENANCE from <em>any</em> active work order, and
- * {@code ReservationExpiryCompensationJob} syncs every equipment holding an approved
- * reservation every 30s — so a student report silently took popular equipment offline
- * one scan interval later, blocking all new reservations.
+ * <p>这个限制以前只能撑到下一次状态同步。{@code sync()} 会从<em>任何</em>活跃工单推出
+ * MAINTENANCE，而 {@code ReservationExpiryCompensationJob} 每 30 秒同步一次每台有已批准
+ * 预约的设备，所以学生报修会在一个扫描周期后悄悄让热门设备下线，挡住所有新预约。
  *
- * <p>These tests call {@code sync()} directly, which is what the scheduled job does.
+ * <p>这些测试直接调用 {@code sync()}，也就是定时任务做的事。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -70,7 +67,7 @@ class WorkOrderBlastRadiusIntegrationTest {
 
         equipmentStatusService.sync(equipmentId);
 
-        // The user-visible consequence: other users can still book the equipment.
+        // 用户看得到的后果：其他用户仍然可以预约这台设备。
         mockMvc.perform(post("/api/reservations")
                         .header(HttpHeaders.AUTHORIZATION, bearer(mockMvc, objectMapper, "teacher", "teacher123"))
                         .contentType(MediaType.APPLICATION_JSON)

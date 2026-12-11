@@ -16,9 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 /**
- * Default CI lock ({@code labops.reservation-lock.mode=local}). Same-equipment
- * overlapping dates are serialized in ascending UTC-day order, while distinct
- * dates on the same equipment run concurrently without blocking each other.
+ * 默认的 CI 锁（{@code labops.reservation-lock.mode=local}）。同一设备上日期重叠的请求
+ * 按 UTC 日期升序串行，同一设备上不同日期的请求并发执行，互不阻塞。
  */
 class LocalReservationLockTest {
 
@@ -131,20 +130,20 @@ class LocalReservationLockTest {
         Instant start = Instant.parse("2026-12-01T10:00:00Z");
         Instant end = Instant.parse("2026-12-01T12:00:00Z");
 
-        assertThatThrownBy(() -> lock.execute(null, () -> "ok"))
+        assertThatThrownBy(() -> lock.withEquipmentLock(null, () -> "ok"))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> lock.executeWindow(null, start, end, () -> "ok"))
+        assertThatThrownBy(() -> lock.withSlotLocks(null, start, end, () -> "ok"))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> lock.executeUser(null, () -> "ok"))
+        assertThatThrownBy(() -> lock.withUserLock(null, () -> "ok"))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> lock.execute(1L, null))
+        assertThatThrownBy(() -> lock.withEquipmentLock(1L, null))
                 .isInstanceOf(NullPointerException.class);
     }
 
     private static Void hold(LocalReservationLock lock, long equipmentId, CyclicBarrier start,
                              AtomicInteger inside, AtomicInteger maxInside) throws Exception {
         start.await(5, TimeUnit.SECONDS);
-        return lock.execute(equipmentId, () -> {
+        return lock.withEquipmentLock(equipmentId, () -> {
             int now = inside.incrementAndGet();
             maxInside.accumulateAndGet(now, Math::max);
             try {
@@ -162,7 +161,7 @@ class LocalReservationLockTest {
                                              Instant startTime, Instant endTime, CyclicBarrier start,
                                              AtomicInteger inside, AtomicInteger maxInside) throws Exception {
         start.await(5, TimeUnit.SECONDS);
-        return lock.executeWindow(equipmentId, startTime, endTime, () -> {
+        return lock.withSlotLocks(equipmentId, startTime, endTime, () -> {
             int now = inside.incrementAndGet();
             maxInside.accumulateAndGet(now, Math::max);
             try {
@@ -179,7 +178,7 @@ class LocalReservationLockTest {
     private static Void holdWindowConcurrent(LocalReservationLock lock, long equipmentId,
                                              Instant startTime, Instant endTime, CountDownLatch bothEntered,
                                              AtomicInteger inside, AtomicInteger maxInside) {
-        return lock.executeWindow(equipmentId, startTime, endTime, () -> {
+        return lock.withSlotLocks(equipmentId, startTime, endTime, () -> {
             int now = inside.incrementAndGet();
             maxInside.accumulateAndGet(now, Math::max);
             bothEntered.countDown();

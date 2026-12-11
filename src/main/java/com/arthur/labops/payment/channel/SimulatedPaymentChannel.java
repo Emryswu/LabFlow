@@ -21,21 +21,17 @@ import org.springframework.stereotype.Component;
 import com.arthur.labops.payment.channel.SimulatedChannelProperties.CallbackMode;
 
 /**
- * In-repo stand-in for a payment gateway. It never talks to anything external:
- * it keeps its own ledger, decides when to fire callbacks, and can produce a
- * T+1 settlement file from that ledger.
+ * 仓库内的支付网关替身。它从不和外部系统通信：自己维护账本，决定何时触发回调，
+ * 并能从账本生成 T+1 结算文件。
  *
- * <p>Everything that would be non-deterministic in a real integration is a
- * parameter here — callback timing ({@link CallbackMode}), duplicate delivery
- * ({@link #redeliverAll()}), lost delivery ({@link #discardPending()}), transport
- * failure ({@link #failNextOutbound(int)}) and a terminal channel rejection
- * ({@link #rejectNextOutboundFinal(int)}). The last two are deliberately
- * different: a transport exception leaves the outcome unknown, while a terminal
- * rejection says with certainty that no money moved.
+ * <p>真实对接中所有不确定的因素在这里都是参数：回调时机（{@link CallbackMode}）、
+ * 重复投递（{@link #redeliverAll()}）、投递丢失（{@link #discardPending()}）、
+ * 传输失败（{@link #failNextOutbound(int)}）和渠道的最终拒绝
+ * （{@link #rejectNextOutboundFinal(int)}）。后两者故意区分开：传输异常意味着结果未知，
+ * 而最终拒绝明确表示钱没有动。
  *
- * <p>The ledger lives in memory. That is a deliberate limit of the simulator:
- * it models "the channel remembers what we do not", which is all reconciliation
- * needs, without pretending to be a durable third party.
+ * <p>账本放在内存里。这是模拟器有意为之的限制：它模拟的是“渠道记得我们记不住的事”，
+ * 这正是对账所需要的，而不去假装成一个会持久化的第三方。
  */
 @Component
 public class SimulatedPaymentChannel {
@@ -64,9 +60,8 @@ public class SimulatedPaymentChannel {
     }
 
     /**
-     * Charge without a merchant key — models an action taken at the channel's own
-     * end (an operator issuing a refund, a payer completing a payment in the
-     * channel's app). Each call is a distinct transaction, as it would be.
+     * 不带商户 key 的扣款，模拟在渠道那一端发生的操作（运营人员发起退款、付款人在渠道
+     * App 里完成付款）。每次调用都是一笔独立交易，和真实情况一样。
      */
     public ChannelEntry charge(String orderNo, long amountCents) {
         return record(orderNo, ChannelEntryType.PAYMENT, amountCents, null);
@@ -77,9 +72,7 @@ public class SimulatedPaymentChannel {
     }
 
     /**
-     * Charge under a merchant idempotency key. Presenting the same key again
-     * returns the transaction already created for it instead of creating a
-     * second one.
+     * 带商户幂等 key 的扣款。再次出示同一个 key，返回之前为它创建的交易，而不会再建一笔。
      */
     public ChannelEntry charge(String orderNo, long amountCents, String merchantIdempotencyKey) {
         return record(orderNo, ChannelEntryType.PAYMENT, amountCents, merchantIdempotencyKey);
@@ -90,18 +83,16 @@ public class SimulatedPaymentChannel {
     }
 
     /**
-     * Test seam for an unknown outcome: the call throws before the platform knows
-     * whether the channel accepted it. Retrying must therefore use the same key.
+     * 测试接缝，模拟结果未知：平台还不知道渠道是否接受，调用就抛异常了。
+     * 因此重试必须用同一个 key。
      */
     public void failNextOutbound(int count) {
         failNextOutbound.set(count);
     }
 
     /**
-     * Test seam for a known terminal outcome. The channel sends a FAILED callback
-     * for the attempt but writes no money entry. Retrying the intent is allowed,
-     * but only under a fresh channel-facing key because this key has received a
-     * final answer.
+     * 测试接缝，模拟已知的最终结果。渠道为这次尝试发送 FAILED 回调，但不记任何资金条目。
+     * 允许重试这个意图，但必须换一个新的面向渠道的 key，因为这个 key 已经得到最终答复。
      */
     public void rejectNextOutboundFinal(int count) {
         rejectNextOutboundFinal.set(count);
@@ -206,7 +197,7 @@ public class SimulatedPaymentChannel {
         }
     }
 
-    /** Delivers every queued callback. No-op in {@link CallbackMode#IMMEDIATE}. */
+    /** 投递所有排队中的回调。在 {@link CallbackMode#IMMEDIATE} 下什么都不做。 */
     public int deliverPending() {
         List<ChannelCallback> batch = drainPending();
         batch.forEach(this::dispatch);
@@ -214,8 +205,7 @@ public class SimulatedPaymentChannel {
     }
 
     /**
-     * Replays every callback the channel has already delivered. This is what a
-     * real gateway does when it does not see a timely acknowledgement.
+     * 重放渠道已经投递过的所有回调。真实网关没及时收到确认时就会这么做。
      */
     public int redeliverAll() {
         List<ChannelCallback> replay;
@@ -227,9 +217,8 @@ public class SimulatedPaymentChannel {
     }
 
     /**
-     * Throws away callbacks the channel has queued but not delivered. Successful
-     * money movements stay in the channel ledger; terminal rejections never had a
-     * money row to begin with.
+     * 丢弃渠道已排队但还没投递的回调。成功的资金变动仍留在渠道账本里；
+     * 最终拒绝本来就没有资金记录。
      */
     public int discardPending() {
         List<ChannelCallback> dropped = drainPending();
@@ -252,9 +241,8 @@ public class SimulatedPaymentChannel {
         try {
             callbackSink.deliver(callback);
         } catch (RuntimeException exception) {
-            // A real gateway does not roll its own books back because our endpoint
-            // blew up. If money moved, reconciliation finds the gap; if this was a
-            // rejection, a later redelivery carries the same attempt identity.
+            // 真实网关不会因为我们的接口出错就回滚自己的账。如果钱动了，对账会发现缺口；
+            // 如果是一次拒绝，之后的重复投递会带着同一个尝试标识。
             log.warn("Simulated channel callback delivery failed channelTxnId={} orderNo={}",
                     callback.channelTxnId(), callback.orderNo(), exception);
         }
@@ -272,7 +260,7 @@ public class SimulatedPaymentChannel {
                 .toList();
     }
 
-    /** Writes the T+1 settlement file for {@code settlementDate}. */
+    /** 写出 {@code settlementDate} 当天的 T+1 结算文件。 */
     public Path writeDailyBill(LocalDate settlementDate) {
         Path target = billPath(settlementDate);
         ChannelBillFile.write(target, entriesFor(settlementDate));
@@ -284,7 +272,7 @@ public class SimulatedPaymentChannel {
         return Path.of(properties.getBillDirectory(), "channel-bill-" + settlementDate + ".csv");
     }
 
-    /** Test seam: forget this channel's books. Never called by application code. */
+    /** 测试接缝：清空这个渠道的账本。应用代码从不调用。 */
     public synchronized void reset() {
         ledger.clear();
         byMerchantKey.clear();

@@ -51,10 +51,8 @@ import com.arthur.labops.user.PlatformUserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Confirmed reservations whose slot is over must leave the occupied and quota
- * sets on their own. Before this, only a teacher's manual "complete" did that,
- * so forgotten ones blocked the requester's quota forever and every scan kept
- * reading them.
+ * 时段已结束的已确认预约，必须自己离开占用集合和配额集合。在此之前只有老师手动点
+ * “完成”才行，所以被忘掉的预约会永远挡着申请人的配额，每次扫描还都要读它们。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:auto-completion;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE",
@@ -114,9 +112,8 @@ class ReservationAutoCompletionIntegrationTest {
     }
 
     /**
-     * Every slot-holding status needs a way out once its time is over: a deadline
-     * or the end of the slot. A new status added to OCCUPIED without one fails
-     * here, because the switch below has no default.
+     * 每个占位状态在时间到了以后都需要一条出路：截止时间或时段结束。新加进 OCCUPIED
+     * 却没有出路的状态会在这里失败，因为下面的 switch 没有 default。
      */
     @ParameterizedTest(name = "{0} leaves the occupied set after its slot is over")
     @MethodSource("occupiedStatuses")
@@ -178,9 +175,8 @@ class ReservationAutoCompletionIntegrationTest {
         Equipment stillInBacklog = newEquipment();
         save(stillInBacklog, student, now.minus(8, ChronoUnit.DAYS), now.minus(8, ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS),
                 Reservation::approve);
-        // One completion per scan, so the second ended reservation is still
-        // APPROVED when this scan picks the equipment to sync: a backlog right
-        // after deploy looks exactly like this, only thousands of rows long.
+        // 每次扫描只完成一个，所以这次扫描挑选要同步的设备时，第二个已结束的预约还是
+        // APPROVED：部署后刚有积压时就是这个样子，只是有上千行。
         ReservationExpiryCompensationJob oneAtATime = new ReservationExpiryCompensationJob(
                 reservations, expirationService, paymentTimeoutService, completionService,
                 equipment, equipmentStatusService, 1);
@@ -248,7 +244,7 @@ class ReservationAutoCompletionIntegrationTest {
         }
     }
 
-    /** Records which equipment each scan locks and syncs. */
+    /** 记录每次扫描锁了并同步了哪些设备。 */
     static class RecordingEquipmentStatusService extends EquipmentStatusService {
         private final List<Long> synced = new CopyOnWriteArrayList<>();
 
@@ -258,7 +254,7 @@ class ReservationAutoCompletionIntegrationTest {
             super(equipment, workOrders, reservations);
         }
 
-        // Public so calls reach the target through the transactional proxy.
+        // 设为 public，这样调用会经过事务代理到达目标。
         public void clearSynced() {
             synced.clear();
         }

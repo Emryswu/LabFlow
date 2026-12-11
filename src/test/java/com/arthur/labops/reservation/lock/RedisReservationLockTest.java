@@ -40,7 +40,7 @@ class RedisReservationLockTest {
         RecordingCommands commands = RecordingCommands.failingAcquire(new QueryTimeoutException("redis timed out"));
         RedisReservationLock lock = newLock(commands);
 
-        assertThatThrownBy(() -> lock.execute(7L, () -> "should-not-run"))
+        assertThatThrownBy(() -> lock.withEquipmentLock(7L, () -> "should-not-run"))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> {
                     BusinessException business = (BusinessException) ex;
@@ -56,7 +56,7 @@ class RedisReservationLockTest {
                 new RedisConnectionFailureException("connection refused"));
         RedisReservationLock lock = newLock(commands);
 
-        assertThatThrownBy(() -> lock.execute(7L, () -> "should-not-run"))
+        assertThatThrownBy(() -> lock.withEquipmentLock(7L, () -> "should-not-run"))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> {
                     BusinessException business = (BusinessException) ex;
@@ -72,7 +72,7 @@ class RedisReservationLockTest {
         RedisReservationLock lock = newLock(commands);
         DataIntegrityViolationException duplicate = new DataIntegrityViolationException("duplicate reservation");
 
-        assertThatThrownBy(() -> lock.execute(7L, () -> {
+        assertThatThrownBy(() -> lock.withEquipmentLock(7L, () -> {
             throw duplicate;
         })).isSameAs(duplicate);
         assertThat(commands.unlockCalls).hasSize(1);
@@ -84,7 +84,7 @@ class RedisReservationLockTest {
         RedisReservationLock lock = newLock(commands);
         AtomicBoolean ran = new AtomicBoolean(false);
 
-        assertThat(lock.execute(7L, () -> {
+        assertThat(lock.withEquipmentLock(7L, () -> {
             ran.set(true);
             return "ok";
         })).isEqualTo("ok");
@@ -102,7 +102,7 @@ class RedisReservationLockTest {
         appender.start();
         logger.addAppender(appender);
         try {
-            assertThat(lock.execute(7L, () -> "kept")).isEqualTo("kept");
+            assertThat(lock.withEquipmentLock(7L, () -> "kept")).isEqualTo("kept");
         } finally {
             logger.detachAppender(appender);
         }
@@ -122,18 +122,17 @@ class RedisReservationLockTest {
         RecordingCommands commands = RecordingCommands.successful(1L);
         RedisReservationLock lock = newLock(commands);
 
-        assertThatThrownBy(() -> lock.execute(7L, () -> {
+        assertThatThrownBy(() -> lock.withEquipmentLock(7L, () -> {
             throw new QueryTimeoutException("jpa timeout");
         })).isInstanceOf(DataAccessException.class);
         assertThat(commands.unlockCalls).hasSize(1);
     }
 
     /**
-     * Invariant: SET NX that stays false until wait expires surfaces
-     * {@code RESERVATION_LOCK_TIMEOUT} 409 and must not DEL a key it never owned.
-     * This does <em>not</em> fall through to {@code PESSIMISTIC_WRITE}; the client
-     * retries. DB still serializes writers that actually enter {@code create}.
-     * CI: in-memory Commands, no Redis.
+     * 不变式：SET NX 一直返回 false 直到等待超时时，返回 {@code RESERVATION_LOCK_TIMEOUT} 409，
+     * 并且不能 DEL 一个从没拥有过的 key。这<em>不会</em>退回到 {@code PESSIMISTIC_WRITE}；
+     * 由客户端重试。真正进入 {@code create} 的写入方仍由数据库串行化。
+     * CI：内存版 Commands，不需要 Redis。
      */
     @Test
     void waitLoopTimesOutWithoutUnlockingWhenKeyStaysTaken() {
@@ -141,7 +140,7 @@ class RedisReservationLockTest {
         RedisReservationLock lock = new RedisReservationLock(
                 commands, Duration.ofMillis(80), Duration.ofSeconds(10));
 
-        assertThatThrownBy(() -> lock.execute(7L, () -> "should-not-run"))
+        assertThatThrownBy(() -> lock.withEquipmentLock(7L, () -> "should-not-run"))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> {
                     BusinessException business = (BusinessException) ex;
@@ -154,9 +153,8 @@ class RedisReservationLockTest {
     }
 
     /**
-     * Invariant: a contended SET NX is retried until it succeeds, then the action
-     * runs once and unlock uses the same token that won the lock.
-     * CI: in-memory Commands, no Redis.
+     * 不变式：有竞争的 SET NX 会重试到成功，然后操作只执行一次，解锁用的是抢到锁的那个令牌。
+     * CI：内存版 Commands，不需要 Redis。
      */
     @Test
     void retriesSetIfAbsentUntilAcquiredThenUnlocksWithSameToken() {
@@ -164,7 +162,7 @@ class RedisReservationLockTest {
         RedisReservationLock lock = new RedisReservationLock(
                 commands, Duration.ofSeconds(2), Duration.ofMillis(250));
 
-        assertThat(lock.execute(11L, () -> "booked")).isEqualTo("booked");
+        assertThat(lock.withEquipmentLock(11L, () -> "booked")).isEqualTo("booked");
         assertThat(commands.acquireCalls.get()).isEqualTo(3);
         assertThat(commands.unlockCalls).hasSize(1);
         assertThat(commands.unlockCalls.get(0).token()).isEqualTo(commands.acquireTokens.get(2));
@@ -172,24 +170,22 @@ class RedisReservationLockTest {
     }
 
     /**
-     * Invariant: a successful critical section is not rewritten into a Redis 503
-     * when Lua DEL fails; the lease is left to expire. PESSIMISTIC_WRITE already
-     * committed (or rolled back) independently.
-     * CI: in-memory Commands, no Redis.
+     * 不变式：Lua DEL 失败时，成功的临界区不会被改写成 Redis 503；租期留着自己过期。
+     * PESSIMISTIC_WRITE 已经独立提交（或回滚）。
+     * CI：内存版 Commands，不需要 Redis。
      */
     @Test
     void unlockDataAccessExceptionDoesNotHideSuccessfulAction() {
         RecordingCommands commands = RecordingCommands.unlockThrows(new QueryTimeoutException("lua timeout"));
         RedisReservationLock lock = newLock(commands);
 
-        assertThat(lock.execute(7L, () -> "committed")).isEqualTo("committed");
+        assertThat(lock.withEquipmentLock(7L, () -> "committed")).isEqualTo("committed");
         assertThat(commands.unlockCalls).hasSize(1);
     }
 
     /**
-     * Invariant: interrupting the waiter while it is spinning aborts with
-     * {@code RESERVATION_INTERRUPTED} and does not DEL.
-     * CI: in-memory Commands, no Redis.
+     * 不变式：等待者自旋时被中断，以 {@code RESERVATION_INTERRUPTED} 中止，并且不 DEL。
+     * CI：内存版 Commands，不需要 Redis。
      */
     @Test
     void interruptDuringLockWaitMapsToReservationInterrupted() throws Exception {
@@ -202,7 +198,7 @@ class RedisReservationLockTest {
 
         Thread waiter = new Thread(() -> {
             try {
-                lock.execute(7L, () -> "should-not-run");
+                lock.withEquipmentLock(7L, () -> "should-not-run");
             } catch (BusinessException exception) {
                 thrown.set(exception);
             }
@@ -220,9 +216,8 @@ class RedisReservationLockTest {
     }
 
     /**
-     * Invariant: compare-and-delete Lua must GET the token before DEL so a
-     * stolen or expired key is not deleted.
-     * CI: script constant, no Redis.
+     * 不变式：比较并删除的 Lua 必须先 GET 令牌再 DEL，这样被抢走或已过期的 key 不会被删掉。
+     * CI：脚本常量，不需要 Redis。
      */
     @Test
     void unlockScriptComparesTokenBeforeDelete() {
@@ -232,7 +227,7 @@ class RedisReservationLockTest {
     }
 
     @Test
-    void executeWindowAcquiresCrossMidnightDaysInAscendingOrderAndReleasesInReverse() {
+    void withSlotLocksAcquiresCrossMidnightDaysInAscendingOrderAndReleasesInReverse() {
         RecordingCommands commands = RecordingCommands.successful(1L);
         RedisReservationLock lock = newLock(commands);
 
@@ -243,7 +238,7 @@ class RedisReservationLockTest {
         String key1 = "labops:reservation:equipment:7:day:" + day1;
         String key2 = "labops:reservation:equipment:7:day:" + day2;
 
-        String result = lock.executeWindow(7L, start, end, () -> "sharded");
+        String result = lock.withSlotLocks(7L, start, end, () -> "sharded");
 
         assertThat(result).isEqualTo("sharded");
         assertThat(commands.acquireKeys).containsExactly(key1, key2);
@@ -253,7 +248,7 @@ class RedisReservationLockTest {
     }
 
     @Test
-    void executeWindowReleasesFirstDayLockWhenSecondDayTimesOut() {
+    void withSlotLocksReleasesFirstDayLockWhenSecondDayTimesOut() {
         Instant start = Instant.parse("2026-12-01T22:00:00Z");
         Instant end = Instant.parse("2026-12-02T02:00:00Z");
         long day1 = LocalDate.ofInstant(start, ZoneOffset.UTC).toEpochDay();
@@ -265,7 +260,7 @@ class RedisReservationLockTest {
         RedisReservationLock lock = new RedisReservationLock(
                 commands, Duration.ofMillis(60), Duration.ofSeconds(10));
 
-        assertThatThrownBy(() -> lock.executeWindow(7L, start, end, () -> "should-not-run"))
+        assertThatThrownBy(() -> lock.withSlotLocks(7L, start, end, () -> "should-not-run"))
                 .isInstanceOf(BusinessException.class)
                 .extracting(ex -> ((BusinessException) ex).getCode())
                 .isEqualTo("RESERVATION_LOCK_TIMEOUT");
@@ -276,7 +271,7 @@ class RedisReservationLockTest {
     }
 
     @Test
-    void executeWindowHandlesHalfOpenMidnightAndDegradesToEquipmentLockForExcessiveSpan() {
+    void withSlotLocksHandlesHalfOpenMidnightAndDegradesToEquipmentLockForExcessiveSpan() {
         RecordingCommands commands = RecordingCommands.successful(1L);
         RedisReservationLock lock = newLock(commands);
 
@@ -284,12 +279,12 @@ class RedisReservationLockTest {
         Instant midnight = Instant.parse("2026-12-02T00:00:00Z");
         long day1 = LocalDate.ofInstant(start, ZoneOffset.UTC).toEpochDay();
 
-        lock.executeWindow(7L, start, midnight, () -> "single-day");
+        lock.withSlotLocks(7L, start, midnight, () -> "single-day");
         assertThat(commands.acquireKeys)
                 .containsExactly("labops:reservation:equipment:7:day:" + day1);
 
         commands.acquireKeys.clear();
-        lock.executeWindow(7L, start, start.plus(Duration.ofDays(40)), () -> "fallback");
+        lock.withSlotLocks(7L, start, start.plus(Duration.ofDays(40)), () -> "fallback");
         assertThat(commands.acquireKeys)
                 .containsExactly("labops:reservation:equipment:7");
     }
@@ -308,11 +303,11 @@ class RedisReservationLockTest {
                 .isInstanceOf(IllegalArgumentException.class);
 
         RedisReservationLock lock = newLock(commands);
-        assertThatThrownBy(() -> lock.execute(null, () -> "x"))
+        assertThatThrownBy(() -> lock.withEquipmentLock(null, () -> "x"))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> lock.executeUser(null, () -> "x"))
+        assertThatThrownBy(() -> lock.withUserLock(null, () -> "x"))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> lock.execute(1L, null))
+        assertThatThrownBy(() -> lock.withEquipmentLock(1L, null))
                 .isInstanceOf(NullPointerException.class);
     }
 

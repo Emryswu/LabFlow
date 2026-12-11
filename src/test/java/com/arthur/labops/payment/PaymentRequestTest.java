@@ -54,7 +54,7 @@ class PaymentRequestTest {
                 "LF00000002", "LF00000002:REF:CANCEL", PaymentTransactionType.REFUND, 2_000L);
         String oversized = "r".repeat(PaymentRequest.MAX_ERROR_LENGTH + 20);
 
-        // From PENDING: consumes 1 attempt and advances channelAttempt to 1.
+        // 从 PENDING 开始：消耗 1 次尝试，并把 channelAttempt 推进到 1。
         assertThat(request.reopenAfterChannelRejection(oversized, NOW)).isTrue();
         assertThat(request.getStatus()).isEqualTo(PaymentRequestStatus.FAILED);
         assertThat(request.getAttempts()).isEqualTo(1);
@@ -63,15 +63,15 @@ class PaymentRequestTest {
         assertThat(request.getLastError()).hasSize(PaymentRequest.MAX_ERROR_LENGTH);
         assertThat(request.getNextAttemptAt()).isEqualTo(NOW);
 
-        // Burn remaining attempts via markFailed until 1 slot left, then reject one more time.
+        // 通过 markFailed 用掉剩余尝试次数，只留 1 个名额，然后再拒绝一次。
         for (int i = 2; i < PaymentRequest.MAX_ATTEMPTS; i++) {
             assertThat(request.markFailed("transport-" + i, NOW)).isFalse();
         }
-        request.markSent(); // sets attempts = MAX_ATTEMPTS
+        request.markSent(); // 把 attempts 设为 MAX_ATTEMPTS
         assertThat(request.reopenAfterChannelRejection("terminal rejection", NOW)).isFalse();
         assertThat(request.getStatus()).isEqualTo(PaymentRequestStatus.ABANDONED);
 
-        // Terminal states cannot be reopened.
+        // 终态不能被重新打开。
         assertThat(request.reopenAfterChannelRejection("late", NOW)).isFalse();
     }
 }

@@ -4,19 +4,17 @@ import java.util.EnumSet;
 import java.util.Set;
 
 /**
- * The status groupings the rest of the platform reasons about.
+ * 平台其他地方判断时用到的状态分组。
  *
- * <p>They used to live as private constants in {@code ReservationService}, but the
- * payment states made the same three questions matter in four places (quota,
- * calendar occupancy, equipment status, retirement guard). One copy each, so the
- * answers cannot drift apart.
+ * <p>它们以前是 {@code ReservationService} 里的私有常量，但加入支付状态后，同样三个问题
+ * 在四个地方都要用到（配额、日程占用、设备状态、报废校验）。每个分组只留一份，
+ * 答案就不会各自跑偏。
  */
 public final class ReservationStatuses {
 
     /**
-     * Counts against the per-user quota: everything not yet closed. REFUNDING is
-     * in here even though it no longer holds a slot — the reservation still has an
-     * open obligation until the refund lands.
+     * 计入每个用户的配额：所有还没关闭的预约。REFUNDING 虽然已经不占时段，但也在其中，
+     * 因为在退款到账之前，这个预约仍有未了结的义务。
      */
     public static final Set<ReservationStatus> QUOTA = Set.copyOf(EnumSet.of(
             ReservationStatus.PENDING,
@@ -26,31 +24,26 @@ public final class ReservationStatuses {
             ReservationStatus.REFUNDING));
 
     /**
-     * Holds the calendar slot. Overlapping PENDING requests may still coexist,
-     * because approval is what commits the slot.
+     * 占着日程时段。重叠的 PENDING 申请仍可以共存，因为真正锁定时段的是审批。
      *
-     * <p>AWAITING_PAYMENT is in here deliberately: an approved-but-unpaid
-     * reservation blocks the slot, which is exactly why its window is short and
-     * why timing out has to give the slot back. REFUNDING is out — the user has
-     * already cancelled, and holding the equipment hostage until an async refund
-     * settles would punish everyone else for the channel's latency.
+     * <p>AWAITING_PAYMENT 有意放在这里：已批准但未付款的预约会挡住这个时段，这正是它的
+     * 窗口要短、超时必须归还时段的原因。REFUNDING 不在其中：用户已经取消了，为了等一笔
+     * 异步退款结清而一直扣着设备，等于让所有人为渠道的延迟买单。
      */
     public static final Set<ReservationStatus> OCCUPIED = Set.copyOf(EnumSet.of(
             ReservationStatus.APPROVED,
             ReservationStatus.AWAITING_PAYMENT,
             ReservationStatus.PAID));
 
-    /** Confirmed for use right now: what drives equipment into IN_USE. */
+    /** 当前已确认正在使用：把设备推到 IN_USE 的就是这些。 */
     public static final Set<ReservationStatus> CONFIRMED = Set.copyOf(EnumSet.of(
             ReservationStatus.APPROVED,
             ReservationStatus.PAID));
 
     /**
-     * Counts as "on the schedule" for a given day: still waiting for a decision,
-     * holding the slot, or already used. Rejected, cancelled, expired and
-     * refunding requests are off the calendar, so dashboards leave them out.
-     * Built from {@link #OCCUPIED} so a new slot-holding state shows up here
-     * without a second edit.
+     * 在某天算作“在日程上”：还在等审批、占着时段，或已经用过。被驳回、取消、过期和
+     * 退款中的申请都不在日程上，所以看板不统计它们。基于 {@link #OCCUPIED} 构建，
+     * 以后新增占位状态时这里会自动包含，不用再改一处。
      */
     public static final Set<ReservationStatus> SCHEDULED;
 
@@ -62,8 +55,7 @@ public final class ReservationStatuses {
     }
 
     /**
-     * Active reservations shown on the student dashboard: waiting for approval,
-     * confirmed, or awaiting payment (excluding REFUNDING, which is already cancelled).
+     * 学生看板上显示的进行中预约：等审批、已确认或待付款（不含 REFUNDING，它已经取消了）。
      */
     public static final Set<ReservationStatus> ACTIVE_BY_USER = Set.copyOf(EnumSet.of(
             ReservationStatus.PENDING,
@@ -71,7 +63,7 @@ public final class ReservationStatuses {
             ReservationStatus.AWAITING_PAYMENT,
             ReservationStatus.PAID));
 
-    /** Blocks retiring the equipment. Same membership as {@link #QUOTA}, different question. */
+    /** 会阻止设备报废。成员和 {@link #QUOTA} 相同，只是问的问题不同。 */
     public static final Set<ReservationStatus> OPEN = QUOTA;
 
     private ReservationStatuses() {

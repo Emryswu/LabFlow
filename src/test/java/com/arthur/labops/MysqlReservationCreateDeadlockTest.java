@@ -29,11 +29,11 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.arthur.labops.MysqlCriticalConcurrencyRegressionTest.Gate;
 import com.arthur.labops.MysqlCriticalConcurrencyRegressionTest.QueryControl;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
-/** Reproduce the empty-index gap collision seen during independent-device A/B warmup. */
+/** 复现独立设备 A/B 预热时遇到的空索引间隙冲突。 */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
         "labops.demo-users.enabled=true", "labops.demo-data.enabled=false",
@@ -69,7 +69,7 @@ class MysqlReservationCreateDeadlockTest {
         control.jdbc = jdbc;
         assertThat(jdbc.queryForObject("select @@transaction_isolation", String.class))
                 .isEqualTo("REPEATABLE-READ");
-        // A fresh container makes the empty-index condition deterministic.
+        // 全新的容器让空索引这个条件变得确定。
         assertThat(jdbc.queryForObject("select count(*) from equipment_reservations", Long.class)).isZero();
         assertThat(jdbc.update("""
                 insert into platform_users(username,password_hash,display_name,role,enabled,created_at)
@@ -91,9 +91,8 @@ class MysqlReservationCreateDeadlockTest {
         try {
             var fa = pool.submit(() -> create(first, firstStudent, firstEquipment, start));
             var fb = pool.submit(() -> create(second, secondStudent, secondEquipment, start));
-            // Both current reads have completed while their transactions are open.
-            // Under RR their gap locks coexist; neither insert can proceed until
-            // the other transaction releases the gap.
+            // 两次当前读都已完成，各自的事务仍然打开。在 RR 下它们的间隙锁可以共存；任何一方
+            // 都要等另一方释放间隙后才能插入。
             assertThat(first.queried.await(10, TimeUnit.SECONDS)).as("first conflict read").isTrue();
             assertThat(second.queried.await(10, TimeUnit.SECONDS)).as("second conflict read").isTrue();
             first.release.countDown();

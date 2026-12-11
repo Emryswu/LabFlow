@@ -6,10 +6,9 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Production must never fall back to the baked-in simulated-channel token.
- * The callback endpoint is unauthenticated in the Spring Security sense; the
- * shared token is the only thing standing between the ledger and anyone who
- * can reach {@code POST /api/payments/callback}.
+ * 生产环境绝不能退回到内置的模拟渠道令牌。
+ * 从 Spring Security 的角度看，回调接口是不需要认证的；共享令牌是流水账和
+ * 任何能访问 {@code POST /api/payments/callback} 的人之间唯一的屏障。
  */
 public final class PaymentCallbackTokenValidator {
 
@@ -27,8 +26,7 @@ public final class PaymentCallbackTokenValidator {
     }
 
     /**
-     * Enforced when spring profile {@code production} is active, and when the
-     * process binds a non-loopback address.
+     * 启用 spring profile {@code production} 时，以及进程监听非回环地址时强制检查。
      */
     public static void requireProductionToken(String token) {
         if (token == null || token.isBlank()) {
@@ -53,16 +51,14 @@ public final class PaymentCallbackTokenValidator {
     }
 
     /**
-     * Constant-time compare of the configured token and the header value.
-     * {@code String.equals} leaks prefix length; {@link MessageDigest#isEqual}
-     * does not. Null on either side is a miss — {@code getBytes} would NPE, and
-     * a missing {@code X-Channel-Token} must not match an empty configured token.
+     * 以恒定时间比较配置的令牌和请求头里的值。{@code String.equals} 会泄露相同
+     * 前缀的长度，{@link MessageDigest#isEqual} 不会。任何一边为 null 都算不匹配：
+     * {@code getBytes} 会抛 NPE，而且缺少 {@code X-Channel-Token} 不能和空的
+     * 配置令牌匹配上。
      *
-     * <p>The configured side is trimmed, exactly as {@link #requireProductionToken}
-     * trims it before validating. Otherwise a token with a stray trailing space or
-     * newline from {@code .env} passes the startup check and then rejects every
-     * callback. A configured token that is blank after trimming matches nothing:
-     * an empty header must never authenticate against an empty configuration.
+     * <p>配置的一侧会 trim，和 {@link #requireProductionToken} 校验前的处理完全一样。
+     * 否则 {@code .env} 里带着多余尾部空格或换行的令牌能通过启动检查，然后拒绝
+     * 所有回调。trim 后为空的配置令牌什么都不匹配：空请求头绝不能凭空配置通过认证。
      */
     public static boolean matchesPresentedToken(String expected, String presented) {
         if (expected == null || presented == null) {

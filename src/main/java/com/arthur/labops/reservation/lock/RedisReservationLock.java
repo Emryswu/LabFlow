@@ -20,7 +20,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 import com.arthur.labops.common.BusinessException;
@@ -71,21 +70,21 @@ public class RedisReservationLock implements ReservationLock {
     }
 
     @Override
-    public <T> T execute(Long equipmentId, Supplier<T> action) {
-        return executeKeys(List.of(ReservationLockKeys.equipmentKey(EQUIPMENT_PREFIX, equipmentId)), action);
+    public <T> T withEquipmentLock(Long equipmentId, Supplier<T> action) {
+        return withLocks(List.of(ReservationLockKeys.equipmentKey(EQUIPMENT_PREFIX, equipmentId)), action);
     }
 
     @Override
-    public <T> T executeWindow(Long equipmentId, Instant startTime, Instant endTime, Supplier<T> action) {
-        return executeKeys(ReservationLockKeys.forWindow(EQUIPMENT_PREFIX, equipmentId, startTime, endTime), action);
+    public <T> T withSlotLocks(Long equipmentId, Instant startTime, Instant endTime, Supplier<T> action) {
+        return withLocks(ReservationLockKeys.forWindow(EQUIPMENT_PREFIX, equipmentId, startTime, endTime), action);
     }
 
     @Override
-    public <T> T executeUser(Long userId, Supplier<T> action) {
-        return executeKeys(List.of(ReservationLockKeys.userKey(USER_PREFIX, userId)), action);
+    public <T> T withUserLock(Long userId, Supplier<T> action) {
+        return withLocks(List.of(ReservationLockKeys.userKey(USER_PREFIX, userId)), action);
     }
 
-    private <T> T executeKeys(List<String> keys, Supplier<T> action) {
+    private <T> T withLocks(List<String> keys, Supplier<T> action) {
         Objects.requireNonNull(action, "action must not be null");
         long deadline = System.nanoTime() + waitTime.toNanos();
         List<HeldLock> acquired = new ArrayList<>(keys.size());
@@ -93,15 +92,12 @@ public class RedisReservationLock implements ReservationLock {
             for (String key : keys) {
                 String token = UUID.randomUUID().toString();
                 if (!tryAcquire(key, token, deadline)) {
-                    throw new BusinessException(
-                            "RESERVATION_LOCK_TIMEOUT",
-                            "预约请求较多，请稍后重试",
-                            HttpStatus.CONFLICT);
+                    throw BusinessException.conflict("RESERVATION_LOCK_TIMEOUT", "预约请求较多，请稍后重试");
                 }
                 acquired.add(new HeldLock(key, token));
                 log.info("Redis reservation lock acquired key={}", key);
             }
-            // Database/JPA failures from the supplier must not be translated into Redis 503s.
+            // supplier 里的数据库/JPA 异常不能被转换成 Redis 的 503。
             return action.get();
         } finally {
             for (int i = acquired.size() - 1; i >= 0; i--) {
@@ -126,15 +122,9 @@ public class RedisReservationLock implements ReservationLock {
                 }
             }
         } catch (RedisConnectionFailureException exception) {
-            throw new BusinessException(
-                    "REDIS_UNAVAILABLE",
-                    "预约锁服务暂时不可用",
-                    HttpStatus.SERVICE_UNAVAILABLE);
+            throw BusinessException.serviceUnavailable("REDIS_UNAVAILABLE", "预约锁服务暂时不可用");
         } catch (DataAccessException exception) {
-            throw new BusinessException(
-                    "REDIS_OPERATION_FAILED",
-                    "预约锁操作失败",
-                    HttpStatus.SERVICE_UNAVAILABLE);
+            throw BusinessException.serviceUnavailable("REDIS_OPERATION_FAILED", "预约锁操作失败");
         }
     }
 
@@ -150,7 +140,7 @@ public class RedisReservationLock implements ReservationLock {
                         result);
             }
         } catch (DataAccessException ignored) {
-            // 锁带有租约，释放失败时会自动过期，不能覆盖已经完成的业务结果。
+            // 锁有租期，会自己过期；释放失败不能把一个已经提交的预约变成报错。
         }
     }
 
@@ -167,10 +157,7 @@ public class RedisReservationLock implements ReservationLock {
             return System.nanoTime() < deadline;
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            throw new BusinessException(
-                    "RESERVATION_INTERRUPTED",
-                    "预约请求被中断",
-                    HttpStatus.SERVICE_UNAVAILABLE);
+            throw BusinessException.serviceUnavailable("RESERVATION_INTERRUPTED", "预约请求被中断");
         }
     }
 

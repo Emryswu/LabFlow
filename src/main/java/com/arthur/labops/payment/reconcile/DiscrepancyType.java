@@ -1,12 +1,12 @@
 package com.arthur.labops.payment.reconcile;
 
 public enum DiscrepancyType {
-    /** The channel settled money the local ledger has no record of. */
+    /** 渠道结算了一笔本地流水里没有记录的钱。 */
     MISSING_LOCALLY,
-    /** The local ledger recorded money the channel's bill does not show. */
+    /** 本地流水记了一笔渠道账单上没有的钱。 */
     MISSING_IN_CHANNEL,
-    /** Both sides know the order, but the net amounts disagree. */
+    /** 双方都知道这个订单，但净额不一致。 */
     AMOUNT_MISMATCH,
-    /** Amounts agree, but the order's local state contradicts what the channel settled. */
+    /** 金额一致，但订单的本地状态和渠道结算的结果矛盾。 */
     STATUS_MISMATCH
 }

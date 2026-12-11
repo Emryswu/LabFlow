@@ -4,9 +4,9 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 /**
- * Fail closed on the production profile even when bound to loopback.
- * {@link com.arthur.labops.config.PublicBindSafety} covers the other axis:
- * a forgotten {@code java -jar} on a LAN NIC with the default profile.
+ * 在 production profile 下即使只监听回环地址也默认拒绝。
+ * {@link com.arthur.labops.config.PublicBindSafety} 负责另一种情况：
+ * 用默认 profile 在局域网网卡上 {@code java -jar} 启动后忘了关。
  */
 @Component
 public class PaymentCallbackTokenGuard {

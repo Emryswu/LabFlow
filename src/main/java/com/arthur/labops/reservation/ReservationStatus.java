@@ -1,20 +1,18 @@
 package com.arthur.labops.reservation;
 
 public enum ReservationStatus {
-    /** Submitted, waiting for a teacher/admin decision. Overlapping requests may coexist. */
+    /** 已提交，等老师或管理员审批。允许存在多个重叠的申请。 */
     PENDING,
-    /** Approved and free of charge. Terminal-side confirmed state for unpriced equipment. */
+    /** 已批准且免费。免费设备的已确认状态。 */
     APPROVED,
     /**
-     * Approved but not yet paid. Holds the calendar slot for a short payment
-     * window; when that elapses the reservation is closed and the slot returns.
+     * 已批准但未付款。在一个短付款窗口内占着日程时段；窗口过后预约关闭，时段归还。
      */
     AWAITING_PAYMENT,
-    /** Paid and confirmed. The priced-equipment counterpart of APPROVED. */
+    /** 已付款并确认。收费设备上与 APPROVED 对应的状态。 */
     PAID,
     /**
-     * Cancelled by the user after paying; waiting for the refund callback. The
-     * slot is already released, but the reservation is not closed yet.
+     * 用户付款后取消，正在等退款回调。时段已经释放，但预约还没关闭。
      */
     REFUNDING,
     REJECTED,

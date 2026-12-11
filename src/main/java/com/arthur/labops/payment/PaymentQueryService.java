@@ -3,7 +3,6 @@ package com.arthur.labops.payment;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,21 +34,17 @@ public class PaymentQueryService {
     }
 
     /**
-     * Stands in for "the payer completes the payment in the channel's app".
+     * 模拟“付款人在渠道 App 里完成付款”。
      *
-     * <p>The order-status guard is not enough on its own: between asking the
-     * channel to charge and the callback returning, the order is still
-     * AWAITING_PAYMENT, so a second tap passes the same check and would create a
-     * second real transaction with its own id — which callback idempotency cannot
-     * see and reconciliation reports as balanced. The stable idempotency key on
-     * the request is what actually makes this safe; the guard just gives an
-     * honest 409 once the money has visibly landed.
+     * <p>只靠订单状态校验不够：从让渠道扣款到回调返回之间，订单仍是
+     * AWAITING_PAYMENT，第二次点击照样能通过同样的检查，并创建第二笔有自己 id 的
+     * 真实交易，而回调幂等看不到它，对账还会报平。真正保证安全的是请求上稳定的
+     * 幂等 key；这个状态校验只是在钱明显到账后诚实地返回 409。
      */
     public PaymentOrderResponse payThroughChannel(String orderNo) {
         PaymentOrder order = requirePayableOrder(orderNo);
         if (order.getStatus() != PaymentOrderStatus.AWAITING_PAYMENT) {
-            throw new BusinessException(
-                    "PAYMENT_ORDER_NOT_PAYABLE", "订单当前状态不可支付", HttpStatus.CONFLICT);
+            throw BusinessException.conflict("PAYMENT_ORDER_NOT_PAYABLE", "订单当前状态不可支付");
         }
         String paymentKey = PaymentIdempotency.payment(orderNo);
         try {
@@ -59,12 +54,10 @@ public class PaymentQueryService {
                     order.getAmountCents() - order.getPaidCents(),
                     paymentKey);
         } catch (DataIntegrityViolationException raced) {
-            // Two taps arrived together and both passed the pre-check; the unique
-            // index picked a winner. The loser asked for an intent that now exists,
-            // which is exactly what it wanted — caught out here because the enqueue
-            // transaction is already doomed from the inside. Same shape as
-            // PaymentCallbackIngest: confirm the key is really there before calling
-            // it a duplicate, so an unrelated constraint failure still surfaces.
+            // 两次点击同时到达，都通过了预检查，由唯一索引选出胜者。落败的一方请求的
+            // 意图现在已经存在，这正是它想要的。之所以在外面捕获，是因为入队事务在内部
+            // 已经注定失败。做法和 PaymentCallbackIngest 一样：先确认 key 真的在，再判定
+            // 为重复，这样无关的约束失败仍会暴露出来。
             if (dispatchService.hasIntent(paymentKey)) {
                 log.info("Concurrent pay request joined the existing intent key={}", paymentKey);
             } else {
@@ -76,9 +69,8 @@ public class PaymentQueryService {
     }
 
     /**
-     * Paying is narrower than viewing. A teacher or admin has a legitimate reason
-     * to look at a student's order; neither has any business moving that
-     * student's money, so the payer is the only one who may trigger a charge.
+     * 付款的权限比查看窄。老师或管理员有正当理由查看学生的订单，但都无权动这个
+     * 学生的钱，所以只有付款人自己能发起扣款。
      */
     @Transactional(readOnly = true)
     public PaymentOrder requirePayableOrder(String orderNo) {
@@ -86,8 +78,7 @@ public class PaymentQueryService {
                 .orElseThrow(PaymentQueryService::orderNotFound);
         PlatformUser actor = currentUserService.getRequiredUser();
         if (!order.getPayerId().equals(actor.getId())) {
-            throw new BusinessException(
-                    "PAYMENT_ORDER_NOT_OWNED", "只能支付自己的订单", HttpStatus.FORBIDDEN);
+            throw BusinessException.forbidden("PAYMENT_ORDER_NOT_OWNED", "只能支付自己的订单");
         }
         return order;
     }
@@ -100,13 +91,12 @@ public class PaymentQueryService {
         if (!order.getPayerId().equals(actor.getId())
                 && actor.getRole() != UserRole.ADMIN
                 && actor.getRole() != UserRole.TEACHER) {
-            throw new BusinessException(
-                    "PAYMENT_ORDER_NOT_VISIBLE", "只能查看自己的订单", HttpStatus.FORBIDDEN);
+            throw BusinessException.forbidden("PAYMENT_ORDER_NOT_VISIBLE", "只能查看自己的订单");
         }
         return order;
     }
 
     private static BusinessException orderNotFound() {
-        return new BusinessException("PAYMENT_ORDER_NOT_FOUND", "支付订单不存在", HttpStatus.NOT_FOUND);
+        return BusinessException.notFound("PAYMENT_ORDER_NOT_FOUND", "支付订单不存在");
     }
 }

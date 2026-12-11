@@ -32,8 +32,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import com.arthur.labops.payment.PaymentController;
 import com.arthur.labops.payment.PaymentOrderRepository;
 import com.arthur.labops.payment.PaymentOrderStatus;
-import com.arthur.labops.payment.PaymentRequestRepository;
 import com.arthur.labops.payment.PaymentProperties;
+import com.arthur.labops.payment.PaymentRequestRepository;
 import com.arthur.labops.payment.PaymentService;
 import com.arthur.labops.payment.PaymentTransactionRepository;
 import com.arthur.labops.payment.channel.SimulatedPaymentChannel;
@@ -44,8 +44,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * The guardrails around the money path — each one covering a way the earlier
- * version could be wrong quietly rather than loudly.
+ * 资金路径上的护栏，每一条都对应旧版本可能悄悄出错（而不是大声报错）的一种情况。
  */
 @SpringBootTest(properties = {
         "labops.payment.window=10m",
@@ -91,11 +90,9 @@ class PaymentGuardrailsIntegrationTest {
     }
 
     /**
-     * Billing charges per <em>started</em> minute. Truncating instead — which is
-     * what {@code Duration.toMinutes()} does — prices a 59-second reservation at
-     * zero, and a zero price is indistinguishable from free equipment, so the
-     * reservation silently skips the payment flow entirely. Reservations have no
-     * minimum length, so this was reachable from the public API.
+     * 计费按<em>开始了的</em>分钟收。如果改成截断（{@code Duration.toMinutes()} 就是截断），
+     * 59 秒的预约会算成零元，而零价格和免费设备无法区分，于是这个预约会悄悄完全跳过
+     * 支付流程。预约没有最短时长，所以这能从公开 API 触发。
      */
     @Test
     void aSubMinuteReservationOnPricedEquipmentIsStillCharged() throws Exception {
@@ -113,7 +110,7 @@ class PaymentGuardrailsIntegrationTest {
                         .isEqualTo(HOURLY_PRICE_CENTS / 60));
     }
 
-    /** 61 seconds is two started minutes, not one. */
+    /** 61 秒是开始了两分钟，不是一分钟。 */
     @Test
     void billingRoundsPartMinutesUp() throws Exception {
         Long equipmentId = scenario.createPricedEquipment("BILL-CEIL", HOURLY_PRICE_CENTS);
@@ -127,8 +124,7 @@ class PaymentGuardrailsIntegrationTest {
     }
 
     /**
-     * The window holds the slot, so it must not outlive the slot. A reservation
-     * starting in two minutes cannot be given ten minutes to pay for it.
+     * 付款窗口占着时段，所以不能比时段活得更久。两分钟后就开始的预约，不能给它十分钟去付款。
      */
     @Test
     void thePaymentWindowNeverOutlivesTheReservationStart() throws Exception {
@@ -146,8 +142,7 @@ class PaymentGuardrailsIntegrationTest {
     }
 
     /**
-     * Viewing and paying are different rights. A teacher has a reason to look at a
-     * student's order; moving that student's money is not one of them.
+     * 查看和付款是两种不同的权限。老师有理由查看学生的订单，但动学生的钱不在其中。
      */
     @Test
     void aTeacherMayViewAStudentOrderButNotPayIt() throws Exception {
@@ -171,10 +166,8 @@ class PaymentGuardrailsIntegrationTest {
     }
 
     /**
-     * Field lengths are validated at the edge so an over-long value cannot reach
-     * the database, come back as a constraint violation, and be mistaken for a
-     * duplicate-key collision — which would report a real payment as already
-     * recorded and drop it.
+     * 字段长度在入口处校验，这样超长的值就到不了数据库，不会以约束冲突的形式返回、
+     * 被误认为重复 key 冲突，进而把一笔真实付款当成已记录而丢掉。
      */
     @Test
     void anOversizedCallbackFieldIsRejectedRatherThanMistakenForADuplicate() throws Exception {
@@ -224,10 +217,9 @@ class PaymentGuardrailsIntegrationTest {
     }
 
     /**
-     * {@code Duration.toSeconds()} truncates too. A 500ms reservation is legal —
-     * there is no minimum length — and truncating to whole seconds prices it at
-     * zero, which is once again indistinguishable from free equipment. Rounding
-     * has to happen below the second, not at it.
+     * {@code Duration.toSeconds()} 也会截断。500 毫秒的预约是合法的（没有最短时长），
+     * 截断到整秒会把它算成零元，又一次和免费设备无法区分。取整必须在秒以下进行，
+     * 而不是在秒的边界上。
      */
     @Test
     void aSubSecondReservationOnPricedEquipmentIsStillCharged() throws Exception {
@@ -243,7 +235,7 @@ class PaymentGuardrailsIntegrationTest {
                 .isEqualTo(HOURLY_PRICE_CENTS / 60);
     }
 
-    /** 60.5 seconds is two started minutes; rounding at the second boundary would say one. */
+    /** 60.5 秒是开始了两分钟；在秒的边界上取整会算成一分钟。 */
     @Test
     void billingRoundsSubSecondRemaindersUpToo() throws Exception {
         Long equipmentId = scenario.createPricedEquipment("BILL-FRAC", HOURLY_PRICE_CENTS);
@@ -257,10 +249,8 @@ class PaymentGuardrailsIntegrationTest {
     }
 
     /**
-     * The channel reports outcomes, not just events. A callback that says the
-     * payment FAILED must not be folded onto the order as money received — the
-     * field is already carried through the request, so ignoring it means the
-     * ledger records a payment that never happened.
+     * 渠道报告的是结果，不只是事件。说付款 FAILED 的回调不能被当成收到钱记到订单上：
+     * 这个字段已经随请求传过来了，忽略它就等于流水记下一笔从没发生过的付款。
      */
     @Test
     void aFailedPaymentCallbackIsNotTreatedAsMoneyReceived() throws Exception {
@@ -296,9 +286,8 @@ class PaymentGuardrailsIntegrationTest {
     }
 
     /**
-     * Two genuinely simultaneous taps, racing the pre-check rather than arriving
-     * one after the other. Neither caller did anything wrong, so neither should
-     * get an error: both are asking for the same intent, and it already exists.
+     * 两次真正同时的点击，在预检查上发生竞争，而不是一前一后到达。两个调用方都没做错
+     * 什么，所以都不该收到错误：它们请求的是同一个意图，而这个意图已经存在。
      */
     @Test
     void twoSimultaneousPayRequestsBothSucceedAndOweOnePayment() throws Exception {

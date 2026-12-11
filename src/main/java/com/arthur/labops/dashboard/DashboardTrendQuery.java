@@ -4,8 +4,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.springframework.stereotype.Component;
-
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
@@ -13,10 +11,11 @@ import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 
+import org.springframework.stereotype.Component;
+
 /**
- * Loads only the timestamp column of rows inside a time window, so the
- * per-day counting in {@link DailyBuckets} never hydrates whole entities.
- * The window is bounded (two weeks), which bounds the rows returned.
+ * 只加载时间窗口内各行的时间戳列，让 {@link DailyBuckets} 按天计数时不必加载整个实体。
+ * 窗口有上限（两周），返回的行数也就有上限。
  */
 @Component
 class DashboardTrendQuery {
@@ -40,7 +39,7 @@ class DashboardTrendQuery {
         return entityManager.createQuery(query).getResultList();
     }
 
-    /** Extra conditions on top of the time window, e.g. "only my own reservations". */
+    /** 在时间窗口之外追加的条件，例如“只看我自己的预约”。 */
     @FunctionalInterface
     interface Filter<T> {
 

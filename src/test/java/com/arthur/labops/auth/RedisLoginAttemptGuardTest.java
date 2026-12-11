@@ -79,7 +79,7 @@ class RedisLoginAttemptGuardTest {
         assertThat(commands.ttlsMs.get(RedisLoginAttemptGuard.redisIpKey("203.0.113.30")))
                 .isEqualTo(60_000L);
 
-        // Advance past the first failure (at t=0) but keep second (at t=10s) inside window.
+        // 越过第一次失败（t=0），但让第二次（t=10s）仍在窗口内。
         clock.advanceMillis(50_001);
         assertThatCode(() -> guard.beginAttempt("203.0.113.30", "charlie"))
                 .doesNotThrowAnyException();

@@ -3,13 +3,10 @@ package com.arthur.labops.auth;
 import java.time.Duration;
 import java.util.Locale;
 
-import org.springframework.http.HttpStatus;
-
 import com.arthur.labops.common.BusinessException;
 
 /**
- * Shared key normalization, config validation, and rate-limit errors for both
- * local and Redis login throttles.
+ * 本地和 Redis 两种登录限流共用的 key 规范化、配置校验和限流错误。
  */
 final class LoginThrottleKeys {
 
@@ -41,9 +38,6 @@ final class LoginThrottleKeys {
     }
 
     static BusinessException rateLimited() {
-        return new BusinessException(
-                "LOGIN_RATE_LIMITED",
-                "登录尝试过于频繁，请稍后重试",
-                HttpStatus.TOO_MANY_REQUESTS);
+        return BusinessException.tooManyRequests("LOGIN_RATE_LIMITED", "登录尝试过于频繁，请稍后重试");
     }
 }

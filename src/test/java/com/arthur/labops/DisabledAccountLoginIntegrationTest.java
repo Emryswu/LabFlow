@@ -19,12 +19,11 @@ import com.arthur.labops.user.PlatformUserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Logging in to a disabled account must be indistinguishable from a wrong password.
+ * 登录被禁用的账号，必须和密码错误无法区分。
  *
- * <p>AuthService deliberately has no enabled check of its own: Spring Security's
- * pre-authentication checks reject a disabled account before comparing the
- * password, so both paths surface AUTHENTICATION_FAILED. An attacker holding a
- * correct password for a suspended account learns nothing from the response.
+ * <p>AuthService 故意不自己检查 enabled：Spring Security 的认证前检查会在比对密码前
+ * 拒绝被禁用的账号，所以两条路径都返回 AUTHENTICATION_FAILED。攻击者即使拿着某个
+ * 停用账号的正确密码，也无法从响应里得到任何信息。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -54,12 +53,12 @@ class DisabledAccountLoginIntegrationTest {
         student.setEnabled(false);
         userRepository.saveAndFlush(student);
 
-        // Correct password, but the account is suspended.
+        // 密码正确，但账号已停用。
         mockMvc.perform(login("student", "student123"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTHENTICATION_FAILED"));
 
-        // Wrong password on the same suspended account: identical response code.
+        // 同一个停用账号，密码错误：响应码完全相同。
         mockMvc.perform(login("student", "definitely-not-the-password"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTHENTICATION_FAILED"));

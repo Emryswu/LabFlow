@@ -77,7 +77,7 @@ class BusinessOperationsIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].action").value("RESERVATION_COMPLETED"));
 
-        // Role filter combines with the action filter: the teacher completed it, a student never can.
+        // 角色筛选和操作筛选组合：是老师完成的，学生永远完成不了。
         mockMvc.perform(get("/api/audit-logs")
                         .param("actorRole", "teacher")
                         .param("action", "RESERVATION_COMPLETED")

@@ -3,13 +3,13 @@ package com.arthur.labops.reservation;
 import java.time.Instant;
 import java.util.Collection;
 
+import jakarta.persistence.LockModeType;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-
-import jakarta.persistence.LockModeType;
 
 public interface ReservationRepository extends JpaRepository<Reservation, Long>, JpaSpecificationExecutor<Reservation> {
 
@@ -32,9 +32,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
             @Param("excludeId") Long excludeId);
 
     /**
-     * Read-only counterpart of {@link #findConflictsForUpdate} for a whole page of
-     * pending requests at once: every slot-holder on these devices that touches the
-     * window. The caller narrows each candidate down with {@link Reservation#overlaps}.
+     * {@link #findConflictsForUpdate} 的只读版本，一次处理整页待审批申请：这些设备上所有
+     * 与时间窗口有交集的占位预约。调用方再用 {@link Reservation#overlaps} 逐个筛选候选。
      */
     @Query("""
             select reservation
@@ -92,15 +91,14 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
 
     long countByStatus(ReservationStatus status);
 
-    /** Half-open {@code [from, to)}: a reservation starting exactly at midnight belongs to the next day. */
+    /** 半开区间 {@code [from, to)}：恰好在午夜开始的预约属于第二天。 */
     long countByStartTimeGreaterThanEqualAndStartTimeLessThanAndStatusIn(
             Instant from, Instant to, Collection<ReservationStatus> statuses);
 
     /**
-     * Equipment with a confirmed slot in progress right now. The end bound keeps
-     * history out even while a backlog of ended but not yet completed
-     * reservations is still being drained; equipment left showing IN_USE by such
-     * a slot is found by the separate IN_USE scan.
+     * 此刻正有已确认时段在进行中的设备。结束时间这个边界能把历史记录挡在外面，即使还
+     * 积压着一批已结束但尚未完成的预约；被这类时段留在 IN_USE 状态的设备，由单独的
+     * IN_USE 扫描找出来。
      */
     @Query("""
             select distinct reservation.equipment.id from Reservation reservation
@@ -113,7 +111,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
             @Param("statuses") Collection<ReservationStatus> statuses,
             @Param("now") Instant now);
 
-    /** Confirmed reservations whose slot is over, oldest first, at most one page per call. */
+    /** 时段已结束的已确认预约，最早的在前，每次调用最多一页。 */
     @Query("""
             select reservation.id from Reservation reservation
             where reservation.status in :statuses

@@ -27,13 +27,11 @@ import com.arthur.labops.workorder.WorkOrderCategory;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Scenario 2 — partial refund.
+ * 场景 2：部分退款。
  *
- * <p>Half the money comes back. Nothing is wrong, and reconciliation must say so:
- * both sides net to the same figure. The trap is comparing what the order was
- * supposed to collect against what the channel is holding — those legitimately
- * differ the moment any refund exists, and a reconciliation that flags it will
- * bury the real breaks under noise.
+ * <p>钱退回一半。没有任何问题，对账也必须这样说：两边净额相同。陷阱在于拿订单应收的
+ * 金额去和渠道持有的金额比，一旦有任何退款，两者本来就会不同，把这个也标出来的对账
+ * 会让真正的问题淹没在噪音里。
  */
 @SpringBootTest(properties = {
         "labops.payment.channel.callback-mode=IMMEDIATE",
@@ -87,7 +85,7 @@ class PartialRefundReconciliationIntegrationTest {
         String orderNo = PaymentService.orderNoFor(reservationId);
 
         channel.charge(orderNo, PAID_CENTS);
-        // The session was cut short, so the lab refunds half through the channel.
+        // 使用时间被缩短了，所以实验室通过渠道退了一半。
         channel.refund(orderNo, REFUNDED_CENTS);
 
         PaymentOrder order = orderRepository.findByOrderNo(orderNo).orElseThrow();
@@ -97,7 +95,7 @@ class PartialRefundReconciliationIntegrationTest {
         assertThat(order.getStatus()).isEqualTo(PaymentOrderStatus.PARTIALLY_REFUNDED);
         assertThat(transactionRepository.countByOrderNo(orderNo)).isEqualTo(2L);
 
-        // A partial refund is not a cancellation: the reservation is still on.
+        // 部分退款不是取消：预约仍然有效。
         assertThat(reservationRepository.findById(reservationId).orElseThrow().getStatus())
                 .isEqualTo(ReservationStatus.PAID);
 
@@ -108,9 +106,8 @@ class PartialRefundReconciliationIntegrationTest {
         assertThat(report.discrepancies())
                 .as("payment minus refund matches on both sides, so nothing is out of balance")
                 .noneMatch(discrepancy -> discrepancy.orderNo().equals(orderNo));
-        // Scoped to this order on purpose: every test class shares one in-memory
-        // database, so a global ticket count would be asserting on other tests'
-        // leftovers rather than on this scenario.
+        // 故意只看这个订单：所有测试类共用一个内存数据库，全局工单数断言的会是其他测试
+        // 留下的数据，而不是这个场景。
         assertThat(workOrderRepository.findAll())
                 .as("a balanced partial refund must not raise a discrepancy ticket")
                 .filteredOn(workOrder -> workOrder.getCategory() == WorkOrderCategory.PAYMENT_DISCREPANCY)

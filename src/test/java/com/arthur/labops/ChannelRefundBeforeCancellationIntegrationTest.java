@@ -62,8 +62,7 @@ class ChannelRefundBeforeCancellationIntegrationTest {
         Long reservationId = payAndRefund(equipmentId, PRICE_CENTS);
         String orderNo = PaymentService.orderNoFor(reservationId);
 
-        // Preserve coverage for legacy PAID reservations left behind before
-        // full channel refunds began cancelling reservations automatically.
+        // 保留对旧版 PAID 预约的覆盖：它们是在渠道全额退款开始自动取消预约之前留下的。
         var legacy = reservationRepository.findById(reservationId).orElseThrow();
         legacy.markPaid();
         reservationRepository.saveAndFlush(legacy);

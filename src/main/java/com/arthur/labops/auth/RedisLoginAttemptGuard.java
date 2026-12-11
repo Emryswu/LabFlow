@@ -15,17 +15,16 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 import com.arthur.labops.common.BusinessException;
 
 /**
- * Distributed Redis sliding-window login throttle ({@code labops.login.mode=redis}).
+ * 基于 Redis 滑动窗口的分布式登录限流（{@code labops.login.mode=redis}）。
  *
- * <p>Uses atomic Lua scripts backed by Redis ZSETs (score = attempt epoch ms,
- * member = unique attempt token) so multiple application instances share one
- * brute-force protection state without TOCTOU races.
+ * <p>用原子执行的 Lua 脚本操作 Redis ZSET（score 为尝试时间的 epoch 毫秒，
+ * member 为唯一的尝试令牌），多个应用实例共享同一份防暴力破解状态，
+ * 不会出现先查后改（TOCTOU）的竞态。
  */
 @Component
 @ConditionalOnProperty(name = "labops.login.mode", havingValue = "redis")
@@ -34,7 +33,7 @@ public class RedisLoginAttemptGuard implements LoginAttemptThrottle {
     private static final Logger log = LoggerFactory.getLogger(RedisLoginAttemptGuard.class);
     private static final String KEY_PREFIX = "labops:login:throttle:";
 
-    // Existing unprefixed members are failures from the previous implementation.
+    // 已有的不带前缀的成员是旧实现留下的失败记录。
     static final DefaultRedisScript<Long> ASSERT_ALLOWED_SCRIPT = new DefaultRedisScript<>(
             "redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', '(' .. ARGV[1]) "
                     + "if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[2]) then return 1 end "
@@ -115,15 +114,9 @@ public class RedisLoginAttemptGuard implements LoginAttemptThrottle {
         try {
             result = commands.checkAllowed(ipKey, idKey, cutoff, maxPerIp, maxPerIdentity, now, attempt, windowMs);
         } catch (RedisConnectionFailureException exception) {
-            throw new BusinessException(
-                    "REDIS_UNAVAILABLE",
-                    "登录限流服务暂时不可用",
-                    HttpStatus.SERVICE_UNAVAILABLE);
+            throw BusinessException.serviceUnavailable("REDIS_UNAVAILABLE", "登录限流服务暂时不可用");
         } catch (DataAccessException exception) {
-            throw new BusinessException(
-                    "REDIS_OPERATION_FAILED",
-                    "登录限流操作失败",
-                    HttpStatus.SERVICE_UNAVAILABLE);
+            throw BusinessException.serviceUnavailable("REDIS_OPERATION_FAILED", "登录限流操作失败");
         }
         if (result == null || result != 0L) {
             throw LoginThrottleKeys.rateLimited();
@@ -144,7 +137,7 @@ public class RedisLoginAttemptGuard implements LoginAttemptThrottle {
                     attempt,
                     windowMs);
         } catch (DataAccessException exception) {
-            // Do not mask the 401 authentication failure already produced by AuthService.
+            // 不要掩盖 AuthService 已经给出的 401 认证失败。
             log.warn("Failed to record login failure in Redis for ipKey={}", redisIpKey(clientIp), exception);
         }
     }
@@ -155,7 +148,7 @@ public class RedisLoginAttemptGuard implements LoginAttemptThrottle {
         try {
             commands.recordSuccess(redisIpKey(clientIp), redisIdentityKey(clientIp, username), cutoff, attempt);
         } catch (DataAccessException exception) {
-            // Do not turn a completed login into 503 if Redis blips post-auth.
+            // 认证完成后 Redis 短暂抖动，不要把已经成功的登录变成 503。
             log.warn("Failed to clear login throttle in Redis for ipKey={}", redisIpKey(clientIp), exception);
         }
     }

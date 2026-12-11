@@ -29,12 +29,10 @@ import com.arthur.labops.reservation.ReservationStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Scenario 1 — duplicate callback.
+ * 场景 1：重复回调。
  *
- * <p>A gateway that does not see a timely acknowledgement redelivers. Recording
- * the replay a second time would double the money the platform believes it
- * collected, so the ingest has to swallow it silently: no second row, no error
- * back to the channel.
+ * <p>网关没及时收到确认就会重新投递。把重放再记一次，会让平台以为自己收到的钱翻倍，
+ * 所以入口必须悄悄吞掉它：不写第二行，也不给渠道返回错误。
  */
 @SpringBootTest(properties = "labops.payment.channel.callback-mode=IMMEDIATE")
 @AutoConfigureMockMvc
@@ -86,7 +84,7 @@ class PaymentCallbackIdempotencyIntegrationTest {
 
         assertThat(transactionRepository.countByOrderNo(orderNo)).isEqualTo(1L);
 
-        // The channel never heard back, so it sends the very same transaction again.
+        // 渠道一直没收到回复，所以把同一笔交易又发了一遍。
         assertThat(channel.redeliverAll()).isEqualTo(1);
 
         List<PaymentTransaction> ledger = transactionRepository.findByOrderNoOrderByIdAsc(orderNo);
@@ -107,9 +105,8 @@ class PaymentCallbackIdempotencyIntegrationTest {
     }
 
     /**
-     * The same duplicate, delivered concurrently. This is the case a
-     * "have I seen this key?" read-then-write check cannot cover: both threads
-     * read "no" before either writes. Only the unique index rejects the loser.
+     * 同样的重复，但并发投递。这正是“我见过这个 key 吗”这种先读后写检查覆盖不到的情况：
+     * 两个线程都在对方写入前读到了“没有”。只有唯一索引能拒绝落败的一方。
      */
     @Test
     void concurrentDuplicateDeliveriesStillLeaveOneLedgerRow() throws Exception {

@@ -24,8 +24,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 
 import com.arthur.labops.common.BusinessException;
 
-/** Real Redis Lua execution through two independent client connections.
- * Explicit opt-in keeps the default offline build independent of Redis.
+/** 通过两个独立的客户端连接在真实 Redis 上执行 Lua。
+ * 需要显式开启，默认的离线构建不依赖 Redis。
  */
 @EnabledIfEnvironmentVariable(named = "LABFLOW_TEST_REDIS", matches = "true")
 @Timeout(30)
@@ -53,7 +53,7 @@ class RedisLoginAttemptGuardIntegrationTest {
     void disconnect() {
         if (factoryB != null) factoryB.destroy();
         if (factoryA != null) factoryA.destroy();
-        // Unique test keys expire automatically; never flush a shared Redis.
+        // 测试专用的 key 会自动过期；绝不清空共享的 Redis。
     }
 
     @Test
@@ -80,7 +80,7 @@ class RedisLoginAttemptGuardIntegrationTest {
     void successPreservesOtherPendingAttemptsAndClearsOnlySettledFailures() {
         String identityKey = RedisLoginAttemptGuard.redisIdentityKey(ip, "student");
         String ipKey = RedisLoginAttemptGuard.redisIpKey(ip);
-        // Include a member written by the old version for upgrade compatibility.
+        // 放一个旧版本写入的成员，验证升级兼容。
         double now = System.currentTimeMillis() - 1_000;
         redisA.opsForZSet().add(identityKey, "legacy-failure", now);
         redisA.opsForZSet().add(ipKey, "legacy-failure", now);
@@ -94,7 +94,7 @@ class RedisLoginAttemptGuardIntegrationTest {
         assertThat(redisA.opsForZSet().range(ipKey, 0, -1))
                 .containsExactlyInAnyOrder("p:" + second, "f:" + third);
         b.recordFailure(ip, "student", second);
-        // Replaying completion must not duplicate or refund somebody else's hit.
+        // 重放完成操作不能重复计数，也不能退掉别人的计数。
         b.recordFailure(ip, "student", second);
         a.recordSuccess(ip, "student", first);
         assertThat(redisA.opsForZSet().range(identityKey, 0, -1))

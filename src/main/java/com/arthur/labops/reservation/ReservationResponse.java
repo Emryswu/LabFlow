@@ -16,9 +16,8 @@ public record ReservationResponse(
         Instant expiresAt,
         Instant paymentDeadline,
         /**
-         * Only for PENDING reservations, and only filled by the list endpoint:
-         * slot-holding reservations this request overlaps. Non-empty means
-         * approving it now would be rejected with RESERVATION_CONFLICT.
+         * 只对 PENDING 预约有值，且只由列表接口填充：这个申请与之重叠的占位预约。
+         * 非空表示现在批准会被以 RESERVATION_CONFLICT 拒绝。
          */
         List<ReservationConflict> conflictsWith
 ) {
