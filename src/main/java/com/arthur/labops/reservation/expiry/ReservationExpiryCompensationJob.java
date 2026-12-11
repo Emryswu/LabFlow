@@ -3,12 +3,17 @@ package com.arthur.labops.reservation.expiry;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeSet;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import com.arthur.labops.equipment.EquipmentRepository;
+import com.arthur.labops.equipment.EquipmentStatus;
 import com.arthur.labops.equipment.EquipmentStatusService;
 import com.arthur.labops.reservation.ReservationPaymentTimeoutService;
 import com.arthur.labops.reservation.ReservationRepository;
@@ -16,6 +21,8 @@ import com.arthur.labops.reservation.ReservationStatuses;
 
 /**
  * DB 兜底扫描：即便本地定时或 RabbitMQ 延时消息失败，也能过期待审批预约，并同步设备状态。
+ * 时段已结束的已批准/已支付预约在这里自动完成，否则它们会永远占着配额、
+ * 让冲突检测和设备状态同步随历史越扫越多。
  * 每条预约在独立事务里按 Equipment → Reservation 加锁，避免与审批/报修形成死锁。
  */
 @Component
@@ -26,16 +33,26 @@ public class ReservationExpiryCompensationJob {
     private final ReservationRepository reservationRepository;
     private final ReservationExpirationService expirationService;
     private final ReservationPaymentTimeoutService paymentTimeoutService;
+    private final ReservationCompletionService completionService;
+    private final EquipmentRepository equipmentRepository;
     private final EquipmentStatusService equipmentStatusService;
+    private final int completionBatchSize;
 
     public ReservationExpiryCompensationJob(ReservationRepository reservationRepository,
                                             ReservationExpirationService expirationService,
                                             ReservationPaymentTimeoutService paymentTimeoutService,
-                                            EquipmentStatusService equipmentStatusService) {
+                                            ReservationCompletionService completionService,
+                                            EquipmentRepository equipmentRepository,
+                                            EquipmentStatusService equipmentStatusService,
+                                            @Value("${labops.reservation-completion.batch-size:500}")
+                                            int completionBatchSize) {
         this.reservationRepository = reservationRepository;
         this.expirationService = expirationService;
         this.paymentTimeoutService = paymentTimeoutService;
+        this.completionService = completionService;
+        this.equipmentRepository = equipmentRepository;
         this.equipmentStatusService = equipmentStatusService;
+        this.completionBatchSize = completionBatchSize;
     }
 
     @Scheduled(fixedDelayString = "${labops.reservation-expiry.scan-interval:30000}")
@@ -59,7 +76,26 @@ public class ReservationExpiryCompensationJob {
             }
         }
 
-        List<Long> equipmentIds = new ArrayList<>(reservationRepository.findEquipmentIdsWithReservationsInStatus(ReservationStatuses.CONFIRMED));
+        // Bounded per scan: a backlog (first deploy, long outage) drains over a few
+        // scans instead of one scan holding thousands of short transactions.
+        List<Long> endedIds = reservationRepository.findEndedIdsInStatus(
+                ReservationStatuses.CONFIRMED, now, PageRequest.of(0, completionBatchSize));
+        for (Long reservationId : endedIds) {
+            try {
+                completionService.completeIfEnded(reservationId, now);
+            } catch (Exception exception) {
+                log.warn("Failed to complete ended reservation {}", reservationId, exception);
+            }
+        }
+
+        // Only equipment whose status can change: a confirmed slot has started
+        // (should be IN_USE), or it is IN_USE and its slot may have closed. Syncing
+        // every device with any confirmed reservation took a row lock per device on
+        // every scan and grew with history.
+        TreeSet<Long> equipmentIds = new TreeSet<>(
+                reservationRepository.findEquipmentIdsWithStartedReservationsInStatus(
+                        ReservationStatuses.CONFIRMED, now));
+        equipmentIds.addAll(equipmentRepository.findIdsByStatus(EquipmentStatus.IN_USE));
         for (Long equipmentId : equipmentIds) {
             try {
                 equipmentStatusService.sync(equipmentId);

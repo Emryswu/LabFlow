@@ -181,6 +181,22 @@ public class Reservation {
         status = ReservationStatus.COMPLETED;
     }
 
+    /**
+     * Closes a confirmed reservation whose slot is over. Without this, an APPROVED
+     * or PAID reservation nobody clicked "complete" on stays in the occupied and
+     * quota sets forever: it keeps counting against the requester's quota, and
+     * every conflict check and equipment-status scan keeps reading it. Same shape
+     * as {@link #expireIfPending(Instant)}: the caller holds the row lock, and the
+     * guard re-checks state so a late scan cannot undo a cancel or refund.
+     */
+    public boolean completeIfEnded(Instant now) {
+        if (ReservationStatuses.CONFIRMED.contains(status) && !endTime.isAfter(now)) {
+            status = ReservationStatus.COMPLETED;
+            return true;
+        }
+        return false;
+    }
+
     public boolean expireIfPending(Instant now) {
         if (status == ReservationStatus.PENDING
                 && (!expiresAt.isAfter(now) || !endTime.isAfter(now))) {

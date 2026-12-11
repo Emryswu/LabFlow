@@ -96,13 +96,33 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
     long countByStartTimeGreaterThanEqualAndStartTimeLessThanAndStatusIn(
             Instant from, Instant to, Collection<ReservationStatus> statuses);
 
+    /**
+     * Equipment whose confirmed reservation has already started. Once ended
+     * reservations are completed by the compensation scan, these are exactly the
+     * slots in progress right now, so the set stays small however long the
+     * history gets.
+     */
     @Query("""
             select distinct reservation.equipment.id from Reservation reservation
             where reservation.status in :statuses
+              and reservation.startTime <= :now
             order by reservation.equipment.id
             """)
-    java.util.List<Long> findEquipmentIdsWithReservationsInStatus(
-            @Param("statuses") Collection<ReservationStatus> statuses);
+    java.util.List<Long> findEquipmentIdsWithStartedReservationsInStatus(
+            @Param("statuses") Collection<ReservationStatus> statuses,
+            @Param("now") Instant now);
+
+    /** Confirmed reservations whose slot is over, oldest first, at most one page per call. */
+    @Query("""
+            select reservation.id from Reservation reservation
+            where reservation.status in :statuses
+              and reservation.endTime <= :now
+            order by reservation.endTime, reservation.id
+            """)
+    java.util.List<Long> findEndedIdsInStatus(
+            @Param("statuses") Collection<ReservationStatus> statuses,
+            @Param("now") Instant now,
+            org.springframework.data.domain.Pageable page);
 
     @Query("""
             select reservation.id from Reservation reservation

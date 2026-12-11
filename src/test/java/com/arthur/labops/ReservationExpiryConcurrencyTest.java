@@ -41,6 +41,7 @@ import com.arthur.labops.reservation.expiry.RabbitExpiryTopologyProperties;
 import com.arthur.labops.reservation.expiry.RabbitReservationExpiryListener;
 import com.arthur.labops.reservation.expiry.ReservationDeadlineHandler;
 import com.arthur.labops.reservation.expiry.ReservationExpirationService;
+import com.arthur.labops.reservation.expiry.ReservationCompletionService;
 import com.arthur.labops.reservation.expiry.ReservationExpiryCompensationJob;
 import com.arthur.labops.user.PlatformUser;
 import com.arthur.labops.user.PlatformUserRepository;
@@ -96,6 +97,11 @@ class ReservationExpiryConcurrencyTest {
 
     @Autowired
     private EquipmentStatusService equipmentStatusService;
+
+
+    @Autowired
+
+    private ReservationCompletionService completionService;
 
     @Autowired
     private AuditLogService auditLogService;
@@ -298,7 +304,8 @@ class ReservationExpiryConcurrencyTest {
                 return expirationService.expireIfPending(reservationId);
             }
         };
-        new ReservationExpiryCompensationJob(reservationRepository, wrapping, paymentTimeoutService, equipmentStatusService)
+        new ReservationExpiryCompensationJob(reservationRepository, wrapping, paymentTimeoutService,
+                completionService, equipmentRepository, equipmentStatusService, 500)
                 .expireOverduePendingReservations();
 
         assertThat(reservationRepository.findById(first.getId()).orElseThrow().getStatus())
