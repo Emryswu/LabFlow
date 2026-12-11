@@ -1,5 +1,6 @@
 package com.arthur.labops.workorder;
 
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -488,6 +489,7 @@ public class WorkOrderService {
     private int cancelOpenReservations(Long equipmentId, PlatformUser actor, Long onlyRequesterId) {
         List<Reservation> open = reservationRepository.findByEquipmentIdAndStatusInForUpdate(
                 equipmentId, OPEN_RESERVATIONS);
+        Instant now = Instant.now();
         int cancelled = 0;
         for (Reservation reservation : open) {
             if (onlyRequesterId != null && !onlyRequesterId.equals(reservation.getRequesterId())) {
@@ -495,7 +497,7 @@ public class WorkOrderService {
             }
             // Same transition the owner's own cancel goes through, so a paid
             // reservation refunds here too instead of being closed on the quiet.
-            ReservationClosure closure = closureService.close(reservation);
+            ReservationClosure closure = closureService.close(reservation, now);
             if (closure == ReservationClosure.NOT_CLOSEABLE) {
                 continue;
             }

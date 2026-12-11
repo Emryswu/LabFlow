@@ -33,7 +33,12 @@ public class ReservationClosureService {
         this.eventPublisher = eventPublisher;
     }
 
-    public ReservationClosure close(Reservation reservation) {
+    public ReservationClosure close(Reservation reservation, Instant now) {
+        // A used slot is not refunded, whoever asks: the owner, or a fault report
+        // taking the equipment offline after the fact.
+        if (reservation.isConfirmedAndEnded(now)) {
+            return ReservationClosure.NOT_CLOSEABLE;
+        }
         Instant paymentDeadline = reservation.getPaymentDeadline();
         switch (reservation.getStatus()) {
             case PENDING -> {

@@ -190,11 +190,21 @@ public class Reservation {
      * guard re-checks state so a late scan cannot undo a cancel or refund.
      */
     public boolean completeIfEnded(Instant now) {
-        if (ReservationStatuses.CONFIRMED.contains(status) && !endTime.isAfter(now)) {
+        if (isConfirmedAndEnded(now)) {
             status = ReservationStatus.COMPLETED;
             return true;
         }
         return false;
+    }
+
+    /**
+     * A confirmed slot whose end time has passed. It has been used, so it can no
+     * longer be cancelled or refunded, and the compensation scan completes it.
+     * Cancel and completion both ask this, so whether the scan has run yet never
+     * changes the answer a cancel gets.
+     */
+    public boolean isConfirmedAndEnded(Instant now) {
+        return ReservationStatuses.CONFIRMED.contains(status) && !endTime.isAfter(now);
     }
 
     public boolean expireIfPending(Instant now) {
