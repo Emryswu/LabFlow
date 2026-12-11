@@ -20,7 +20,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 import com.arthur.labops.common.BusinessException;
@@ -93,10 +92,7 @@ public class RedisReservationLock implements ReservationLock {
             for (String key : keys) {
                 String token = UUID.randomUUID().toString();
                 if (!tryAcquire(key, token, deadline)) {
-                    throw new BusinessException(
-                            "RESERVATION_LOCK_TIMEOUT",
-                            "预约请求较多，请稍后重试",
-                            HttpStatus.CONFLICT);
+                    throw BusinessException.conflict("RESERVATION_LOCK_TIMEOUT", "预约请求较多，请稍后重试");
                 }
                 acquired.add(new HeldLock(key, token));
                 log.info("Redis reservation lock acquired key={}", key);
@@ -126,15 +122,9 @@ public class RedisReservationLock implements ReservationLock {
                 }
             }
         } catch (RedisConnectionFailureException exception) {
-            throw new BusinessException(
-                    "REDIS_UNAVAILABLE",
-                    "预约锁服务暂时不可用",
-                    HttpStatus.SERVICE_UNAVAILABLE);
+            throw BusinessException.serviceUnavailable("REDIS_UNAVAILABLE", "预约锁服务暂时不可用");
         } catch (DataAccessException exception) {
-            throw new BusinessException(
-                    "REDIS_OPERATION_FAILED",
-                    "预约锁操作失败",
-                    HttpStatus.SERVICE_UNAVAILABLE);
+            throw BusinessException.serviceUnavailable("REDIS_OPERATION_FAILED", "预约锁操作失败");
         }
     }
 
@@ -167,10 +157,7 @@ public class RedisReservationLock implements ReservationLock {
             return System.nanoTime() < deadline;
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            throw new BusinessException(
-                    "RESERVATION_INTERRUPTED",
-                    "预约请求被中断",
-                    HttpStatus.SERVICE_UNAVAILABLE);
+            throw BusinessException.serviceUnavailable("RESERVATION_INTERRUPTED", "预约请求被中断");
         }
     }
 

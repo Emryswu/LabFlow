@@ -5,7 +5,6 @@ import java.time.Instant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -76,8 +75,7 @@ public class PaymentCallbackService {
         // then returns that same managed instance instead of hydrating the newly
         // committed version.
         PaymentOrderRepository.Routing routing = orderRepository.findRoutingByOrderNo(request.orderNo())
-                .orElseThrow(() -> new BusinessException(
-                        "PAYMENT_ORDER_NOT_FOUND", "支付订单不存在", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> BusinessException.notFound("PAYMENT_ORDER_NOT_FOUND", "支付订单不存在"));
 
         return transactionTemplate.execute(status -> handleInTransaction(request, routing));
     }
@@ -109,11 +107,9 @@ public class PaymentCallbackService {
     private LockedTargets lockTargets(String orderNo, PaymentOrderRepository.Routing routing) {
         equipmentRepository.findByIdForUpdate(routing.getEquipmentId());
         Reservation reservation = reservationRepository.findByIdForUpdate(routing.getReservationId())
-                .orElseThrow(() -> new BusinessException(
-                        "RESERVATION_NOT_FOUND", "预约不存在", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> BusinessException.notFound("RESERVATION_NOT_FOUND", "预约不存在"));
         PaymentOrder order = orderRepository.findByOrderNoForUpdate(orderNo)
-                .orElseThrow(() -> new BusinessException(
-                        "PAYMENT_ORDER_NOT_FOUND", "支付订单不存在", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> BusinessException.notFound("PAYMENT_ORDER_NOT_FOUND", "支付订单不存在"));
         return new LockedTargets(reservation, order);
     }
 

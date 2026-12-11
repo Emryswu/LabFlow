@@ -3,8 +3,6 @@ package com.arthur.labops.auth;
 import java.time.Duration;
 import java.util.Locale;
 
-import org.springframework.http.HttpStatus;
-
 import com.arthur.labops.common.BusinessException;
 
 /**
@@ -41,9 +39,6 @@ final class LoginThrottleKeys {
     }
 
     static BusinessException rateLimited() {
-        return new BusinessException(
-                "LOGIN_RATE_LIMITED",
-                "登录尝试过于频繁，请稍后重试",
-                HttpStatus.TOO_MANY_REQUESTS);
+        return BusinessException.tooManyRequests("LOGIN_RATE_LIMITED", "登录尝试过于频繁，请稍后重试");
     }
 }

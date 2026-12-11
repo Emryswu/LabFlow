@@ -2,7 +2,6 @@ package com.arthur.labops.payment;
 
 import jakarta.validation.Valid;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,7 +39,7 @@ public class PaymentController {
     PaymentCallbackResult callback(@RequestHeader(name = CALLBACK_TOKEN_HEADER, required = false) String token,
                                    @Valid @RequestBody PaymentCallbackRequest request) {
         if (!PaymentCallbackTokenValidator.matchesPresentedToken(properties.getCallbackToken(), token)) {
-            throw new BusinessException("PAYMENT_CALLBACK_UNAUTHORIZED", "渠道回调校验失败", HttpStatus.UNAUTHORIZED);
+            throw BusinessException.unauthorized("PAYMENT_CALLBACK_UNAUTHORIZED", "渠道回调校验失败");
         }
         return callbackIngest.ingest(request);
     }

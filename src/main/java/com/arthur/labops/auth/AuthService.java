@@ -11,7 +11,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -51,10 +50,10 @@ public class AuthService {
                     new UsernamePasswordAuthenticationToken(username, request.password()));
         } catch (BadCredentialsException exception) {
             loginAttemptThrottle.recordFailure(clientIp, username, attempt);
-            throw new BusinessException("INVALID_CREDENTIALS", "用户名或密码错误", HttpStatus.UNAUTHORIZED);
+            throw BusinessException.unauthorized("INVALID_CREDENTIALS", "用户名或密码错误");
         } catch (AuthenticationException exception) {
             loginAttemptThrottle.recordFailure(clientIp, username, attempt);
-            throw new BusinessException("AUTHENTICATION_FAILED", "登录失败", HttpStatus.UNAUTHORIZED);
+            throw BusinessException.unauthorized("AUTHENTICATION_FAILED", "登录失败");
         }
 
         // No enabled check here: DatabaseUserDetailsService maps enabled onto
@@ -65,7 +64,7 @@ public class AuthService {
         // wrong password, which is the behaviour we want: it does not reveal that
         // the account exists and the supplied password was correct.
         PlatformUser user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new BusinessException("INVALID_CREDENTIALS", "用户名或密码错误", HttpStatus.UNAUTHORIZED));
+                .orElseThrow(() -> BusinessException.unauthorized("INVALID_CREDENTIALS", "用户名或密码错误"));
         loginAttemptThrottle.recordSuccess(clientIp, username, attempt);
         return authRefreshTx.issueLoginSession(user);
     }
@@ -124,7 +123,7 @@ public class AuthService {
         return switch (outcome.kind()) {
             case ISSUED -> outcome.session();
             case REUSED, INVALID -> throw invalidRefresh();
-            case DISABLED -> throw new BusinessException("USER_DISABLED", "账号已停用", HttpStatus.UNAUTHORIZED);
+            case DISABLED -> throw BusinessException.unauthorized("USER_DISABLED", "账号已停用");
         };
     }
 
@@ -136,7 +135,7 @@ public class AuthService {
     }
 
     private static BusinessException invalidRefresh() {
-        return new BusinessException("INVALID_REFRESH_TOKEN", INVALID_REFRESH_MESSAGE, HttpStatus.UNAUTHORIZED);
+        return BusinessException.unauthorized("INVALID_REFRESH_TOKEN", INVALID_REFRESH_MESSAGE);
     }
 
     static boolean isLockFailure(Throwable error) {

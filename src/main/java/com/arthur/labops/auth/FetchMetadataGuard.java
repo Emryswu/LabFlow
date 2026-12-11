@@ -9,7 +9,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 import com.arthur.labops.common.BusinessException;
@@ -105,9 +104,7 @@ public class FetchMetadataGuard {
     }
 
     private static BusinessException blocked() {
-        return new BusinessException(
-                "CROSS_SITE_REQUEST_BLOCKED",
-                "跨站请求已被拒绝，请从本站页面发起操作",
-                HttpStatus.FORBIDDEN);
+        return BusinessException.forbidden(
+                "CROSS_SITE_REQUEST_BLOCKED", "跨站请求已被拒绝，请从本站页面发起操作");
     }
 }

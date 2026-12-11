@@ -14,7 +14,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -129,18 +128,15 @@ public class ReservationService {
         long active = reservationRepository.countByRequesterIdAndStatusIn(
                 requester.getId(), QUOTA_STATUSES);
         if (active >= maxActivePerUser) {
-            throw new BusinessException(
-                    "RESERVATION_QUOTA_EXCEEDED",
-                    "未关闭预约数量已达上限（" + maxActivePerUser + "）",
-                    HttpStatus.CONFLICT);
+            throw BusinessException.conflict(
+                    "RESERVATION_QUOTA_EXCEEDED", "未关闭预约数量已达上限（" + maxActivePerUser + "）");
         }
         return requester;
     }
 
     private Equipment lockReservableEquipment(Long equipmentId) {
         Equipment equipment = equipmentRepository.findByIdForUpdate(equipmentId)
-                .orElseThrow(() -> new BusinessException(
-                        "EQUIPMENT_NOT_FOUND", "设备不存在", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> BusinessException.notFound("EQUIPMENT_NOT_FOUND", "设备不存在"));
         ensureEquipmentReservable(equipment);
         return equipment;
     }
@@ -148,8 +144,7 @@ public class ReservationService {
     private static void ensureEquipmentReservable(Equipment equipment) {
         if (equipment.getStatus() == EquipmentStatus.MAINTENANCE
                 || equipment.getStatus() == EquipmentStatus.RETIRED) {
-            throw new BusinessException(
-                    "EQUIPMENT_UNAVAILABLE", "设备当前不可预约", HttpStatus.CONFLICT);
+            throw BusinessException.conflict("EQUIPMENT_UNAVAILABLE", "设备当前不可预约");
         }
     }
 
@@ -168,8 +163,7 @@ public class ReservationService {
 
     private void ensurePendingAndUnexpired(Reservation reservation, Instant now) {
         if (reservation.getStatus() != ReservationStatus.PENDING) {
-            throw new BusinessException(
-                    "RESERVATION_NOT_PENDING", "只有待审批预约可以处理", HttpStatus.CONFLICT);
+            throw BusinessException.conflict("RESERVATION_NOT_PENDING", "只有待审批预约可以处理");
         }
         if (reservation.expireIfPending(now)) {
             auditLogService.recordSystem(
@@ -192,10 +186,8 @@ public class ReservationService {
                 equipmentStatusService.sync(equipment.getId());
             }
             case REJECTED -> reservation.reject();
-            default -> throw new BusinessException(
-                    "INVALID_RESERVATION_DECISION",
-                    "审批结果只能是 APPROVED 或 REJECTED",
-                    HttpStatus.BAD_REQUEST);
+            default -> throw BusinessException.badRequest(
+                    "INVALID_RESERVATION_DECISION", "审批结果只能是 APPROVED 或 REJECTED");
         }
     }
 
@@ -223,10 +215,8 @@ public class ReservationService {
             // payment window at all: any window would run into time the user is
             // supposed to already be using, and closing it would take the slot away
             // mid-session.
-            throw new BusinessException(
-                    "RESERVATION_START_ALREADY_PASSED",
-                    "预约开始时间已过，无法进入支付流程，请重新预约",
-                    HttpStatus.CONFLICT);
+            throw BusinessException.conflict(
+                    "RESERVATION_START_ALREADY_PASSED", "预约开始时间已过，无法进入支付流程，请重新预约");
         }
         // Never let the window outlive the slot it is holding. A reservation
         // starting in two minutes must not get ten minutes to pay for it.
@@ -280,11 +270,9 @@ public class ReservationService {
         ReservationClosure closure = closureService.close(reservation, now);
         if (closure == ReservationClosure.NOT_CLOSEABLE) {
             if (reservation.isConfirmedAndEnded(now)) {
-                throw new BusinessException(
-                        "RESERVATION_SLOT_ENDED", "预约时段已结束，不能取消或退款", HttpStatus.CONFLICT);
+                throw BusinessException.conflict("RESERVATION_SLOT_ENDED", "预约时段已结束，不能取消或退款");
             }
-            throw new BusinessException(
-                    "RESERVATION_NOT_CANCELLABLE", "当前预约状态不能取消", HttpStatus.CONFLICT);
+            throw BusinessException.conflict("RESERVATION_NOT_CANCELLABLE", "当前预约状态不能取消");
         }
         equipmentStatusService.sync(equipmentId);
         auditLogService.record(actor, "RESERVATION_CANCELLED", "RESERVATION", reservation.getId(),
@@ -299,8 +287,7 @@ public class ReservationService {
         Reservation reservation = findForStateChange(reservationId);
         // APPROVED (free) and PAID (settled) are the two confirmed forms.
         if (!ReservationStatuses.CONFIRMED.contains(reservation.getStatus())) {
-            throw new BusinessException(
-                    "RESERVATION_NOT_COMPLETABLE", "只有已批准或已支付预约可以完成", HttpStatus.CONFLICT);
+            throw BusinessException.conflict("RESERVATION_NOT_COMPLETABLE", "只有已批准或已支付预约可以完成");
         }
         Long equipmentId = reservation.getEquipment().getId();
         reservation.complete();
@@ -314,7 +301,7 @@ public class ReservationService {
                                              Instant from, Instant to, Pageable pageable) {
         PlatformUser actor = currentUserService.getRequiredUser();
         if (from != null && to != null && !from.isBefore(to)) {
-            throw new BusinessException("INVALID_TIME_WINDOW", "开始时间必须早于结束时间", HttpStatus.BAD_REQUEST);
+            throw BusinessException.badRequest("INVALID_TIME_WINDOW", "开始时间必须早于结束时间");
         }
         Specification<Reservation> specification = buildSearchSpecification(status, equipmentId, from, to, actor);
         Page<Reservation> page = reservationRepository.findAll(specification, pageable);
@@ -325,12 +312,10 @@ public class ReservationService {
 
     private static void ensureCancellableBy(Reservation reservation, PlatformUser actor) {
         if (!reservation.getRequesterId().equals(actor.getId()) && actor.getRole() != UserRole.ADMIN) {
-            throw new BusinessException(
-                    "RESERVATION_NOT_OWNED", "只能取消自己的预约", HttpStatus.FORBIDDEN);
+            throw BusinessException.forbidden("RESERVATION_NOT_OWNED", "只能取消自己的预约");
         }
         if (reservation.getStatus() == ReservationStatus.REFUNDING) {
-            throw new BusinessException(
-                    "RESERVATION_REFUND_IN_PROGRESS", "退款处理中，无需重复取消", HttpStatus.CONFLICT);
+            throw BusinessException.conflict("RESERVATION_REFUND_IN_PROGRESS", "退款处理中，无需重复取消");
         }
     }
 
@@ -438,56 +423,42 @@ public class ReservationService {
      */
     private void userRepositoryForUpdate(Long userId) {
         userRepository.findByIdForUpdate(userId)
-                .orElseThrow(() -> new BusinessException(
-                        "CURRENT_USER_NOT_FOUND", "当前登录用户不存在", HttpStatus.UNAUTHORIZED));
+                .orElseThrow(() -> BusinessException.unauthorized(
+                        "CURRENT_USER_NOT_FOUND", "当前登录用户不存在"));
     }
 
     private Reservation findForStateChange(Long reservationId) {
         Long equipmentId = reservationRepository.findEquipmentIdById(reservationId)
-                .orElseThrow(() -> new BusinessException(
-                        "RESERVATION_NOT_FOUND", "预约不存在", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> BusinessException.notFound("RESERVATION_NOT_FOUND", "预约不存在"));
 
         equipmentRepository.findByIdForUpdate(equipmentId)
-                .orElseThrow(() -> new BusinessException(
-                        "EQUIPMENT_NOT_FOUND", "设备不存在", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> BusinessException.notFound("EQUIPMENT_NOT_FOUND", "设备不存在"));
 
         return reservationRepository.findByIdForUpdate(reservationId)
-                .orElseThrow(() -> new BusinessException(
-                        "RESERVATION_NOT_FOUND", "预约不存在", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> BusinessException.notFound("RESERVATION_NOT_FOUND", "预约不存在"));
     }
 
     private void assertTeacherOrAdmin(PlatformUser actor) {
         if (actor.getRole() != UserRole.TEACHER && actor.getRole() != UserRole.ADMIN) {
-            throw new BusinessException(
-                    "RESERVATION_DECISION_FORBIDDEN", "当前角色无权审批或完成预约", HttpStatus.FORBIDDEN);
+            throw BusinessException.forbidden("RESERVATION_DECISION_FORBIDDEN", "当前角色无权审批或完成预约");
         }
     }
 
     private void validateTimeWindow(Instant start, Instant end, Instant now) {
         if (!start.isBefore(end)) {
-            throw new BusinessException(
-                    "INVALID_RESERVATION_TIME",
-                    "预约开始时间必须早于结束时间",
-                    HttpStatus.BAD_REQUEST);
+            throw BusinessException.badRequest("INVALID_RESERVATION_TIME", "预约开始时间必须早于结束时间");
         }
         if (!start.isAfter(now)) {
-            throw new BusinessException(
-                    "RESERVATION_START_IN_PAST",
-                    "预约开始时间必须晚于当前时间",
-                    HttpStatus.BAD_REQUEST);
+            throw BusinessException.badRequest("RESERVATION_START_IN_PAST", "预约开始时间必须晚于当前时间");
         }
         if (start.isAfter(now.plus(maxAdvance))) {
-            throw new BusinessException(
-                    "RESERVATION_TOO_FAR_AHEAD",
-                    "预约开始时间不能超过 " + maxAdvance.toDays() + " 天后",
-                    HttpStatus.BAD_REQUEST);
+            throw BusinessException.badRequest(
+                    "RESERVATION_TOO_FAR_AHEAD", "预约开始时间不能超过 " + maxAdvance.toDays() + " 天后");
         }
         Duration duration = Duration.between(start, end);
         if (duration.compareTo(maxDuration) > 0) {
-            throw new BusinessException(
-                    "RESERVATION_DURATION_TOO_LONG",
-                    "单次预约时长不能超过 " + maxDuration.toHours() + " 小时",
-                    HttpStatus.BAD_REQUEST);
+            throw BusinessException.badRequest(
+                    "RESERVATION_DURATION_TOO_LONG", "单次预约时长不能超过 " + maxDuration.toHours() + " 小时");
         }
     }
 
@@ -498,10 +469,7 @@ public class ReservationService {
         // conflict range, including ranges that contain no reservations.
         if (!reservationRepository.findConflictsForUpdate(
                 equipmentId, OCCUPIED_STATUSES, end, start, excludeId).isEmpty()) {
-            throw new BusinessException(
-                    "RESERVATION_CONFLICT",
-                    "该设备在所选时间段已有预约",
-                    HttpStatus.CONFLICT);
+            throw BusinessException.conflict("RESERVATION_CONFLICT", "该设备在所选时间段已有预约");
         }
     }
 }

@@ -15,7 +15,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 import com.arthur.labops.common.BusinessException;
@@ -115,15 +114,9 @@ public class RedisLoginAttemptGuard implements LoginAttemptThrottle {
         try {
             result = commands.checkAllowed(ipKey, idKey, cutoff, maxPerIp, maxPerIdentity, now, attempt, windowMs);
         } catch (RedisConnectionFailureException exception) {
-            throw new BusinessException(
-                    "REDIS_UNAVAILABLE",
-                    "登录限流服务暂时不可用",
-                    HttpStatus.SERVICE_UNAVAILABLE);
+            throw BusinessException.serviceUnavailable("REDIS_UNAVAILABLE", "登录限流服务暂时不可用");
         } catch (DataAccessException exception) {
-            throw new BusinessException(
-                    "REDIS_OPERATION_FAILED",
-                    "登录限流操作失败",
-                    HttpStatus.SERVICE_UNAVAILABLE);
+            throw BusinessException.serviceUnavailable("REDIS_OPERATION_FAILED", "登录限流操作失败");
         }
         if (result == null || result != 0L) {
             throw LoginThrottleKeys.rateLimited();

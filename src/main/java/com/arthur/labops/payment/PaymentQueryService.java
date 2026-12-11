@@ -3,7 +3,6 @@ package com.arthur.labops.payment;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -48,8 +47,7 @@ public class PaymentQueryService {
     public PaymentOrderResponse payThroughChannel(String orderNo) {
         PaymentOrder order = requirePayableOrder(orderNo);
         if (order.getStatus() != PaymentOrderStatus.AWAITING_PAYMENT) {
-            throw new BusinessException(
-                    "PAYMENT_ORDER_NOT_PAYABLE", "订单当前状态不可支付", HttpStatus.CONFLICT);
+            throw BusinessException.conflict("PAYMENT_ORDER_NOT_PAYABLE", "订单当前状态不可支付");
         }
         String paymentKey = PaymentIdempotency.payment(orderNo);
         try {
@@ -86,8 +84,7 @@ public class PaymentQueryService {
                 .orElseThrow(PaymentQueryService::orderNotFound);
         PlatformUser actor = currentUserService.getRequiredUser();
         if (!order.getPayerId().equals(actor.getId())) {
-            throw new BusinessException(
-                    "PAYMENT_ORDER_NOT_OWNED", "只能支付自己的订单", HttpStatus.FORBIDDEN);
+            throw BusinessException.forbidden("PAYMENT_ORDER_NOT_OWNED", "只能支付自己的订单");
         }
         return order;
     }
@@ -100,13 +97,12 @@ public class PaymentQueryService {
         if (!order.getPayerId().equals(actor.getId())
                 && actor.getRole() != UserRole.ADMIN
                 && actor.getRole() != UserRole.TEACHER) {
-            throw new BusinessException(
-                    "PAYMENT_ORDER_NOT_VISIBLE", "只能查看自己的订单", HttpStatus.FORBIDDEN);
+            throw BusinessException.forbidden("PAYMENT_ORDER_NOT_VISIBLE", "只能查看自己的订单");
         }
         return order;
     }
 
     private static BusinessException orderNotFound() {
-        return new BusinessException("PAYMENT_ORDER_NOT_FOUND", "支付订单不存在", HttpStatus.NOT_FOUND);
+        return BusinessException.notFound("PAYMENT_ORDER_NOT_FOUND", "支付订单不存在");
     }
 }
