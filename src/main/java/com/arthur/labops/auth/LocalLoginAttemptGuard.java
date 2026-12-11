@@ -14,9 +14,9 @@ import org.springframework.stereotype.Component;
 
 import com.arthur.labops.common.BusinessException;
 
-/** Both buckets are admitted and settled under one monitor; password verification
- * itself runs outside the monitor. Pending attempts count against the same limit
- * as failed attempts, and a successful login cannot erase another pending attempt.
+/** 两个桶的准入和结算都在同一把监视器锁下完成；密码校验本身在锁外进行。
+ * 进行中的尝试和失败的尝试计入同一个上限，一次成功登录也不能抹掉别人
+ * 进行中的尝试。
  */
 @Component
 @ConditionalOnProperty(name = "labops.login.mode", havingValue = "local", matchIfMissing = true)
@@ -62,7 +62,7 @@ public class LocalLoginAttemptGuard implements LoginAttemptThrottle {
         if (windows.size() + required > maxBuckets) {
             evictExpiredWindows(now);
             if (windows.size() + required > maxBuckets) {
-                // Never evict a live failure or in-flight reservation to admit an attacker.
+                // 绝不为了放行攻击者而淘汰仍有效的失败记录或进行中的占位。
                 throw limited();
             }
         }
@@ -103,7 +103,7 @@ public class LocalLoginAttemptGuard implements LoginAttemptThrottle {
         idWindow.hits.values().removeIf(value -> !value.pending());
         if (ipWindow != null) {
             ipWindow.hits.remove(attempt);
-            // Preserve the existing success decay of one oldest failed IP attempt.
+            // 保持原有的成功衰减：登录成功时移除该 IP 最早的一次失败记录。
             var iterator = ipWindow.hits.values().iterator();
             while (iterator.hasNext()) {
                 if (!iterator.next().pending()) {

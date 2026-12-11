@@ -43,7 +43,7 @@ public class ReservationController {
     PageResponse<ReservationResponse> findAll(
             @RequestParam(required = false) ReservationStatus status,
             @RequestParam(required = false) Long equipmentId,
-            // ISO instants; together they select reservations touching [from, to).
+            // ISO 时间点；两者一起筛选与 [from, to) 有交集的预约。
             @RequestParam(required = false) Instant from,
             @RequestParam(required = false) Instant to,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {

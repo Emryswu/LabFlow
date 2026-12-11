@@ -24,18 +24,14 @@ public class PaymentRequestQueuedEventListener {
     }
 
     /**
-     * First attempt, once the owing transaction has committed. Only an
-     * optimisation over waiting for the retry job — the request is already
-     * durable, so losing this attempt costs latency, not money.
+     * 产生请求的事务提交后做第一次尝试。这只是比等重试任务快一点的优化：请求已经
+     * 持久化了，丢掉这次尝试损失的是延迟，不是钱。
      *
-     * <p>Handed to the scheduler rather than run inline, for two reasons. An
-     * outbound call to a payment channel has no business occupying the request
-     * thread. And an {@code AFTER_COMMIT} listener runs with the just-completed
-     * persistence context still bound to the thread: a new transaction opened
-     * there reuses that finished EntityManager and fails with
-     * "no transaction is known to be in progress" the moment the channel calls
-     * back in-process and the callback tries to write. A pool thread starts
-     * clean.
+     * <p>交给调度器执行而不是直接在当前线程跑，原因有两个。对支付渠道的出站调用
+     * 不该占用请求线程。另外，{@code AFTER_COMMIT} 监听器运行时，刚结束的持久化
+     * 上下文仍绑定在线程上：在这里开新事务会复用那个已结束的 EntityManager，一旦渠道
+     * 在进程内回调、回调要写库，就会报 "no transaction is known to be in progress"。
+     * 线程池里的线程是干净的。
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onQueued(PaymentRequestQueuedEvent event) {

@@ -25,13 +25,11 @@ import com.arthur.labops.reservation.ReservationStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * A fault report takes the equipment offline and cancels the reservations on it.
- * Once reservations can be paid, that path has to refund exactly like the user's
- * own cancel does — a reservation closed out from under someone must not also
- * keep their money.
+ * 故障报修会让设备下线并取消设备上的预约。预约可以付款之后，这条路径必须和用户
+ * 自己取消一样退款：一个被人从脚下关掉的预约，不能还把人家的钱也扣下。
  *
- * <p>Both routes go through {@code ReservationClosureService} for this reason:
- * two copies of the transition is how one of them ends up missing the refund.
+ * <p>所以两条路径都走 {@code ReservationClosureService}：同一段状态流转写两份，
+ * 迟早有一份会漏掉退款。
  */
 @SpringBootTest(properties = {
         "labops.payment.channel.callback-mode=MANUAL",
@@ -78,8 +76,7 @@ class FaultReportRefundsPaidReservationIntegrationTest {
         assertThat(reservationRepository.findById(reservationId).orElseThrow().getStatus())
                 .isEqualTo(ReservationStatus.PAID);
 
-        // A teacher reports a fault, which takes the equipment offline and closes
-        // the reservations standing on it.
+        // 老师报修，设备下线，设备上的预约被关闭。
         mockMvc.perform(post("/api/work-orders")
                         .header(HttpHeaders.AUTHORIZATION, bearer(mockMvc, objectMapper, "teacher", "teacher123"))
                         .contentType(MediaType.APPLICATION_JSON)

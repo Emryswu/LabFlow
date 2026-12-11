@@ -78,10 +78,10 @@ class PaymentCallbackTokenValidatorTest {
     @Test
     void configuredTokenIsTrimmedTheSameWayStartupValidationTrimsIt() {
         String withStrayWhitespace = "labflow-callback-9f3c-0a1b2c3d \n";
-        // Startup validation accepts it because it validates the trimmed value...
+        // 启动校验会接受它，因为校验的是 trim 后的值……
         assertThatCode(() -> PaymentCallbackTokenValidator.requireProductionToken(withStrayWhitespace))
                 .doesNotThrowAnyException();
-        // ...so the comparison must use the same trimmed value, or every callback 401s.
+        // ……所以比较也必须用同样 trim 后的值，否则每个回调都会 401。
         assertThat(PaymentCallbackTokenValidator.matchesPresentedToken(
                 withStrayWhitespace, "labflow-callback-9f3c-0a1b2c3d")).isTrue();
     }

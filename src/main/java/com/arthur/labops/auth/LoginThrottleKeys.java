@@ -6,8 +6,7 @@ import java.util.Locale;
 import com.arthur.labops.common.BusinessException;
 
 /**
- * Shared key normalization, config validation, and rate-limit errors for both
- * local and Redis login throttles.
+ * 本地和 Redis 两种登录限流共用的 key 规范化、配置校验和限流错误。
  */
 final class LoginThrottleKeys {
 

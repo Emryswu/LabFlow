@@ -14,19 +14,18 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /**
- * One request the platform makes to the channel, and its delivery state.
+ * 平台向渠道发起的一次请求，以及它的投递状态。
  *
- * <p>{@code idempotencyKey} names the <em>intent</em>, not the attempt: "the full
- * payment for order X", "the cancellation refund for order X". Attempts use
- * {@link #channelKey()}, which changes only after the channel gives a definitive
- * rejection. A transport failure keeps the same channel key because the outcome
- * is unknown and a fresh key could turn uncertainty into a duplicate payment.
+ * <p>{@code idempotencyKey} 代表<em>意图</em>而不是某次尝试，比如“订单 X 的全额付款”
+ * “订单 X 的取消退款”。每次尝试用 {@link #channelKey()}，它只在渠道给出明确拒绝后
+ * 才变化。传输失败时保留同一个渠道 key，因为结果未知，换新 key 可能把不确定变成
+ * 重复付款。
  */
 @Entity
 @Table(name = "payment_requests")
 public class PaymentRequest {
 
-    /** Cap on attempts before a human is asked to look. */
+    /** 尝试次数上限，超过后交给人工处理。 */
     static final int MAX_ATTEMPTS = 8;
     static final int MAX_ERROR_LENGTH = 500;
     private static final int MAX_BACKOFF_SHIFT = 20;
@@ -59,10 +58,8 @@ public class PaymentRequest {
     private int attempts;
 
     /**
-     * How many times the channel has given this intent a final rejection. Only
-     * this counter changes the key presented to the channel; a local send failure
-     * leaves it alone, because we do not know whether the channel received that
-     * attempt and must ask again under the same key.
+     * 渠道对这个意图给出最终拒绝的次数。只有这个计数会改变出示给渠道的 key；本地
+     * 发送失败不改它，因为我们不知道渠道是否收到了那次尝试，必须用同一个 key 再问。
      */
     @Column(name = "channel_attempt", nullable = false)
     private int channelAttempt;
@@ -123,7 +120,7 @@ public class PaymentRequest {
     public String getLastError() { return lastError; }
     public Instant getNextAttemptAt() { return nextAttemptAt; }
 
-    /** Nothing further will be sent for this request, whatever the reason. */
+    /** 不管什么原因，这条请求都不会再发送了。 */
     public boolean isSettled() {
         return status == PaymentRequestStatus.SENT
                 || status == PaymentRequestStatus.ABANDONED
@@ -140,18 +137,15 @@ public class PaymentRequest {
     }
 
     /**
-     * A definitive FAILED outcome belongs to one channel attempt. It may arrive
-     * after that attempt was marked SENT, synchronously while it is still PENDING,
-     * or after a transport exception left it FAILED. All three mean the same
-     * thing once the channel answers: that attempt moved no money, so the intent
-     * remains owed under a fresh channel key.
+     * 明确的 FAILED 结果属于某一次渠道尝试。它可能在那次尝试被标为 SENT 之后到达，
+     * 可能在仍是 PENDING 时同步返回，也可能在传输异常把它置为 FAILED 之后到达。
+     * 渠道一旦答复，这三种情况意思相同：那次尝试没有动钱，这个意图仍然欠着，
+     * 换一个新的渠道 key 继续。
      *
-     * <p>Only PENDING has not already charged the physical attempt to the retry
-     * budget. SENT was counted by markSent and FAILED by markFailed, so counting
-     * either of those again here would burn two retry slots for one channel call.
+     * <p>只有 PENDING 还没有把这次实际尝试计入重试预算。SENT 已经被 markSent 计过，
+     * FAILED 已经被 markFailed 计过，在这里再计一次会让一次渠道调用烧掉两个重试名额。
      *
-     * @return true when queued for another channel attempt; false when the intent
-     *         was already terminal or the retry budget is exhausted
+     * @return 已排队等待下一次渠道尝试时为 true；意图已终结或重试预算已用尽时为 false
      */
     public boolean reopenAfterChannelRejection(String reason) {
         return reopenAfterChannelRejection(reason, Instant.now());
@@ -180,7 +174,7 @@ public class PaymentRequest {
         this.updatedAt = Instant.now();
     }
 
-    /** @return true when this attempt exhausted the retry budget */
+    /** @return 这次尝试用尽了重试预算时为 true */
     public boolean markFailed(String error) {
         return markFailed(error, Instant.now());
     }

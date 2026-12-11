@@ -20,11 +20,9 @@ import com.arthur.labops.reservation.ReservationStatus;
 import com.arthur.labops.user.PlatformUser;
 
 /**
- * When an admin closes a payment-discrepancy ticket that was raised for a
- * cancellation refund the channel gave up on, the reservation still sits in
- * REFUNDING. Closing the ticket means the money was settled by hand, so the
- * reservation is moved on to CANCELLED here. Runs inside the caller's
- * transaction.
+ * 管理员关闭一张支付差错工单时，如果这张工单是为渠道已放弃的取消退款生成的，
+ * 对应预约还停在 REFUNDING。关闭工单意味着钱已经人工处理完了，所以在这里把预约
+ * 推进到 CANCELLED。在调用方的事务里运行。
  */
 @Component
 class DiscrepancyRefundSettler {
@@ -61,7 +59,7 @@ class DiscrepancyRefundSettler {
         }
     }
 
-    /** The ticket's key points at an abandoned or obsolete cancellation refund, or this returns null. */
+    /** 工单的 key 指向一笔已放弃或已作废的取消退款时返回它，否则返回 null。 */
     private PaymentRequest findHaltedCancellationRefund(FaultWorkOrder workOrder) {
         String key = workOrder.getDiscrepancyKey();
         if (key == null || !key.startsWith(PaymentDiscrepancyTicketService.OUTBOUND_KEY_PREFIX)) {

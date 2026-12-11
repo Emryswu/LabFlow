@@ -15,16 +15,14 @@ import com.arthur.labops.reservation.expiry.LocalReservationExpiryScheduler;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Deadlines must not outlive the reservations they belong to.
+ * 截止任务不能比它所属的预约活得更久。
  *
- * <p>Cancelling used to leave the approval timer armed until its original
- * instant. Firing it was harmless — the state guard rejects it — but the
- * scheduler's queue grew with every reservation ever made rather than with the
- * ones still open, and the payment window would have added a second timer per
- * reservation on top of that.
+ * <p>以前取消预约后，审批定时器会一直挂到原定时间。触发本身无害（状态校验会拒绝），
+ * 但调度器队列随着所有曾经创建的预约增长，而不只是仍在进行的那些，加上付款窗口后
+ * 每个预约还会再多一个定时器。
  *
- * <p>Measured as a delta around each call, not as an absolute count: the
- * scheduler is a singleton shared with every other test in this context.
+ * <p>测的是每次调用前后的增量而不是绝对数量：调度器是单例，和这个上下文里的其他
+ * 测试共用。
  */
 @SpringBootTest(properties = {
         "labops.payment.window=30m",
@@ -86,7 +84,7 @@ class ReservationDeadlineLeakIntegrationTest {
                 .as("a reservation awaiting payment holds one deadline, not two")
                 .isEqualTo(1);
 
-        // Paying settles the payment window too.
+        // 付款也会让付款窗口有结论。
         channel.charge(PaymentService.orderNoFor(reservationId), HOURLY_PRICE_CENTS);
         channel.deliverPending();
 
@@ -111,8 +109,7 @@ class ReservationDeadlineLeakIntegrationTest {
     }
 
     /**
-     * Approving a free reservation opens no order and therefore no payment window,
-     * but it still has to release the approval deadline it just consumed.
+     * 批准一个免费预约不会开订单，也就没有付款窗口，但它仍要释放刚刚用掉的审批截止任务。
      */
     @Test
     void approvingAFreeReservationLeavesNoDeadlineBehind() throws Exception {

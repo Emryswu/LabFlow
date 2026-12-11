@@ -17,7 +17,7 @@ class PaymentCallbackTokenGuardTest {
         StandardEnvironment environment = new StandardEnvironment() {
             @Override
             protected void customizePropertySources(MutablePropertySources propertySources) {
-                // keep defaults minimal
+                // 默认值保持最少
             }
         };
         if (profiles.length > 0) {

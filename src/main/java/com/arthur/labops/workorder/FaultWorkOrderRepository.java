@@ -19,9 +19,8 @@ public interface FaultWorkOrderRepository
         extends JpaRepository<FaultWorkOrder, Long>, JpaSpecificationExecutor<FaultWorkOrder> {
 
     /**
-     * "Is a real fault already open on this equipment?" — the guard that stops
-     * duplicate fault reports. Reconciliation tickets live in the same table but
-     * must not block someone from reporting that the machine is broken.
+     * “这台设备上是否已经有一张真实故障工单未关闭？”这是防止重复报修的校验。
+     * 对账工单在同一张表里，但不能挡住别人报告机器坏了。
      */
     boolean existsByEquipmentIdAndCategoryAndStatusIn(
             Long equipmentId, WorkOrderCategory category, Collection<WorkOrderStatus> statuses);
@@ -35,9 +34,8 @@ public interface FaultWorkOrderRepository
     long countByCategoryAndStatusIn(WorkOrderCategory category, Collection<WorkOrderStatus> statuses);
 
     /**
-     * Only work orders that actually hold the equipment offline may drive it to
-     * MAINTENANCE. Student reports stay out of this so their limited blast
-     * radius survives the next status sync.
+     * 只有真正让设备下线的工单才能把它推到 MAINTENANCE。学生报修不在其中，这样它有限的
+     * 影响范围在下一次状态同步后依然保持。
      */
     boolean existsByEquipmentIdAndEquipmentTakenOfflineTrueAndStatusIn(
             Long equipmentId, Collection<WorkOrderStatus> statuses);

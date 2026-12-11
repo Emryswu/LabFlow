@@ -16,7 +16,7 @@ public record UpdateEquipmentRequest(
         @Size(max = 80) String responsiblePerson,
         LocalDate purchaseDate,
         @Size(max = 500) String description,
-        /** Null leaves the current price alone; repricing never touches reservations already priced. */
+        /** 为 null 时价格不变；改价永远不影响已经定好价的预约。 */
         @PositiveOrZero @Max(Equipment.MAX_HOURLY_PRICE_CENTS) Long hourlyPriceCents
 ) {
     public UpdateEquipmentRequest(String name, String category, String location,

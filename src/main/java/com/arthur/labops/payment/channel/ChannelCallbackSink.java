@@ -1,9 +1,8 @@
 package com.arthur.labops.payment.channel;
 
 /**
- * Where the simulated channel delivers its callbacks. Kept as a seam so the
- * channel never depends on the local ledger, and so a test can point deliveries
- * at a sink that fails the way a real endpoint would.
+ * 模拟渠道投递回调的目的地。保留这个接缝，让渠道永远不依赖本地流水，测试也能把
+ * 投递指向一个会像真实接口那样失败的 sink。
  */
 public interface ChannelCallbackSink {
 

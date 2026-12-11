@@ -29,11 +29,9 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * {@code reservationsToday} used to count every reservation starting today in
- * any status, on a closed interval: cancelled and rejected requests showed up
- * as today's schedule, and one starting exactly at the next midnight did too.
- * Rows are rolled back with the test transaction; the assertion is a delta
- * because other test classes share the database.
+ * {@code reservationsToday} 以前统计今天开始的所有预约，不分状态，用的还是闭区间：
+ * 已取消和已驳回的申请会出现在今天的日程里，恰好在下一个午夜开始的也会。
+ * 数据随测试事务回滚；断言比较增量，因为其他测试类共用同一个数据库。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -63,16 +61,16 @@ class DashboardTodayScheduleIntegrationTest {
         Equipment equipment = equipmentRepository.saveAndFlush(
                 new Equipment("TODAY-" + System.nanoTime(), "今日排期测试设备", "综合仪器", "实验楼 T102"));
         Long studentId = userId("student");
-        // Cancelled today: off the calendar.
+        // 今天已取消：不在日程上。
         Reservation cancelled = reservation(equipment, studentId, "林知夏", daysAgo(0));
         cancelled.cancel();
         reservationRepository.saveAndFlush(cancelled);
-        // Starts exactly at the next midnight: tomorrow's schedule, not today's.
+        // 恰好在下一个午夜开始：属于明天的日程，不是今天的。
         Instant tomorrow = LocalDate.now(ZoneId.systemDefault()).plusDays(1)
                 .atStartOfDay(ZoneId.systemDefault()).toInstant();
         reservationRepository.saveAndFlush(new Reservation(equipment, studentId, "林知夏", "跨午夜",
                 tomorrow, tomorrow.plus(1, ChronoUnit.HOURS), tomorrow));
-        // Waiting for approval today: on the calendar.
+        // 今天在等审批：在日程上。
         reservation(equipment, studentId, "林知夏", daysAgo(0));
 
         assertThat(reservationsToday(teacher) - before).isEqualTo(1);
@@ -90,7 +88,7 @@ class DashboardTodayScheduleIntegrationTest {
         return userRepository.findByUsername(username).orElseThrow().getId();
     }
 
-    /** Noon local time, {@code days} days ago: far from either midnight. */
+    /** {@code days} 天前的本地中午：离两个午夜都很远。 */
     private static Instant daysAgo(int days) {
         ZoneId zone = ZoneId.systemDefault();
         return LocalDate.now(zone).minusDays(days).atTime(LocalTime.NOON).atZone(zone).toInstant();

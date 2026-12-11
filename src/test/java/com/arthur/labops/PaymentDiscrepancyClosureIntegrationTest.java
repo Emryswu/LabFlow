@@ -96,7 +96,7 @@ class PaymentDiscrepancyClosureIntegrationTest {
         String orderNo = PaymentService.orderNoFor(reservationId);
         String refundKey = PaymentIdempotency.cancellationRefund(orderNo);
 
-        // Fail outbound refund attempts until budget is exhausted and ticket is raised.
+        // 让出站退款尝试一直失败，直到预算用尽、生成工单。
         channel.failNextOutbound(1);
         assertThat(scenario.cancelAsStudent(reservationId).get("status")).isEqualTo("REFUNDING");
         Await.until("initial refund attempt to fail", () -> requestRepository
@@ -119,7 +119,7 @@ class PaymentDiscrepancyClosureIntegrationTest {
                 .findFirst()
                 .orElseThrow();
 
-        // While REFUNDING, user quota (max=1) is still held.
+        // 处于 REFUNDING 时，用户配额（max=1）仍被占用。
         assertQuotaBlocked(equipmentId);
 
         String admin = bearer(mockMvc, objectMapper, "admin", "admin123");
@@ -129,7 +129,7 @@ class PaymentDiscrepancyClosureIntegrationTest {
         SqlCaptureStatementInspector.clear();
         transitionTicket(admin, ticket.getId(), "CLOSED");
 
-        // Assert global lock order: Equipment -> FaultWorkOrder -> Reservation.
+        // 断言全局加锁顺序：Equipment -> FaultWorkOrder -> Reservation。
         List<String> locks = SqlCaptureStatementInspector.snapshot().stream()
                 .filter(sql -> sql.contains(" for update"))
                 .toList();
@@ -150,11 +150,11 @@ class PaymentDiscrepancyClosureIntegrationTest {
                     assertThat(log.getDetails()).contains(String.valueOf(ticket.getId()));
                 });
 
-        // Quota is now released; student can place a new reservation.
+        // 配额现在释放了；学生可以再下一个预约。
         Long replacement = scenario.createReservation(equipmentId, 1);
         assertThat(replacement).isNotNull();
 
-        // Late channel refund callback remains idempotent without errors.
+        // 渠道迟到的退款回调仍然是幂等的，不会报错。
         PaymentCallbackRequest lateRefund = new PaymentCallbackRequest(
                 orderNo, "LATE-REF-" + reservationId, PaymentTransactionType.REFUND,
                 PRICE_CENTS, "CH-LATE-" + reservationId,
@@ -173,7 +173,7 @@ class PaymentDiscrepancyClosureIntegrationTest {
         String orderNo = PaymentService.orderNoFor(reservationId);
         String refundKey = PaymentIdempotency.cancellationRefund(orderNo);
 
-        // Hold the reservation in REFUNDING with an uncompleted refund request, then trigger drift.
+        // 让预约停在 REFUNDING、带一条未完成的退款请求，然后制造金额漂移。
         channel.failNextOutbound(1);
         assertThat(scenario.cancelAsStudent(reservationId).get("status")).isEqualTo("REFUNDING");
         Await.until("initial refund attempt to fail", () -> requestRepository
@@ -181,7 +181,7 @@ class PaymentDiscrepancyClosureIntegrationTest {
                 .filter(request -> request.getStatus() == PaymentRequestStatus.FAILED)
                 .isPresent());
 
-        // An out-of-band partial refund reduces refundableCents to 3000 while request expects 5000.
+        // 一笔系统外的部分退款把 refundableCents 降到 3000，而请求期望的是 5000。
         PaymentCallbackRequest partialCallback = new PaymentCallbackRequest(
                 orderNo, "OOB-PARTIAL-" + reservationId, PaymentTransactionType.REFUND,
                 2_000L, "CH-PARTIAL-" + reservationId,
@@ -190,7 +190,7 @@ class PaymentDiscrepancyClosureIntegrationTest {
         assertThat(reservationRepository.findById(reservationId).orElseThrow().getStatus())
                 .isEqualTo(ReservationStatus.REFUNDING);
 
-        // Attempt detects DRIFTED, marks request OBSOLETE, and raises a discrepancy ticket.
+        // 尝试时检测到 DRIFTED，把请求标为 OBSOLETE，并生成差错工单。
         dispatchService.attempt(refundKey);
         assertThat(requestRepository.findByIdempotencyKey(refundKey).orElseThrow().getStatus())
                 .isEqualTo(PaymentRequestStatus.OBSOLETE);
@@ -210,10 +210,10 @@ class PaymentDiscrepancyClosureIntegrationTest {
         assertThat(reservationRepository.findById(reservationId).orElseThrow().getStatus())
                 .isEqualTo(ReservationStatus.CANCELLED);
 
-        // Quota released after discrepancy closure.
+        // 差错工单关闭后配额释放。
         assertThat(scenario.createReservation(equipmentId, 1)).isNotNull();
 
-        // Remaining refund arrives late from the channel: order settles cleanly and reservation stays CANCELLED.
+        // 剩余退款从渠道迟到：订单正常结清，预约保持 CANCELLED。
         PaymentCallbackRequest remainingCallback = new PaymentCallbackRequest(
                 orderNo, "OOB-REM-" + reservationId, PaymentTransactionType.REFUND,
                 3_000L, "CH-REM-" + reservationId,
@@ -235,7 +235,7 @@ class PaymentDiscrepancyClosureIntegrationTest {
         String orderNo = PaymentService.orderNoFor(reservationId);
         String refundKey = PaymentIdempotency.cancellationRefund(orderNo);
 
-        // Student cancels; channel holds the refund callback in MANUAL mode so refund is genuinely in-flight (SENT).
+        // 学生取消；渠道在 MANUAL 模式下压住退款回调，让退款真正处于在途状态（SENT）。
         assertThat(scenario.cancelAsStudent(reservationId).get("status")).isEqualTo("REFUNDING");
         Await.until("initial refund attempt to be sent", () -> requestRepository
                 .findByIdempotencyKey(refundKey)
@@ -265,7 +265,7 @@ class PaymentDiscrepancyClosureIntegrationTest {
         transitionTicket(admin, unrelatedBillTicket.getId(), "RESOLVED");
         transitionTicket(admin, unrelatedBillTicket.getId(), "CLOSED");
 
-        // Reservation must remain REFUNDING until the in-flight refund actually settles.
+        // 在途退款真正结清之前，预约必须保持 REFUNDING。
         assertThat(reservationRepository.findById(reservationId).orElseThrow().getStatus())
                 .isEqualTo(ReservationStatus.REFUNDING);
         assertThat(channel.deliverPending()).isEqualTo(1);

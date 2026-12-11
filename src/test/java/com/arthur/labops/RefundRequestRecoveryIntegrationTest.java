@@ -31,18 +31,15 @@ import com.arthur.labops.reservation.ReservationStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * The refund request itself fails on the way out.
+ * 退款请求本身在发出去的路上失败了。
  *
- * <p>The cancellation has already committed and the reservation is sitting in
- * REFUNDING. If the outbound call is fire-and-forget, that is where it stays
- * forever — and reconciliation cannot rescue it, which was the original
- * justification for leaving it fire-and-forget. The request never reached the
- * channel, so the channel has no refund and neither do we: both sides still show
- * the original payment and agree perfectly. On a later settlement date the order
- * does not even enter the comparison, because neither side has activity that day.
+ * <p>取消已经提交，预约停在 REFUNDING。如果出站调用是发出就不管的，它就会永远停在那里，
+ * 而对账救不了它，这原本正是让它发出就不管的理由。请求从没到达渠道，所以渠道没有退款，
+ * 我们也没有：两边都还显示着原来那笔付款，完全一致。在之后的结算日，这个订单甚至不会
+ * 进入比对，因为两边当天都没有发生任何变动。
  *
- * <p>So the recovery has to be a durable, retried outbound request, and the retry
- * has to carry a stable idempotency key or it becomes a double-refund bug.
+ * <p>所以恢复手段必须是一条持久化、会重试的出站请求，而且重试必须带稳定的幂等 key，
+ * 否则就变成重复退款的 bug。
  */
 @SpringBootTest(properties = {
         "labops.payment.channel.callback-mode=IMMEDIATE",
@@ -94,13 +91,10 @@ class RefundRequestRecoveryIntegrationTest {
         scenario.payViaApi(orderNo, "student", "student123");
         awaitReservation(reservationId, ReservationStatus.PAID);
 
-        // Armed only once the payment is safely through, so the outage lands on the
-        // refund rather than on the charge. The channel stays down until healed below:
-        // the immediate dispatch and the retry scan may both pick up the brand-new
-        // request (PaymentDispatchService.attempt allows that race, both present the
-        // same channel key), so a single injected failure could be consumed by one of
-        // them while the other lands the refund, and "it failed on the way out" would
-        // no longer hold.
+        // 等付款安全完成后才设置故障，这样中断落在退款上而不是扣款上。渠道一直不可用，直到
+        // 下面恢复：立即发送和重试扫描都可能拿到这条新请求（PaymentDispatchService.attempt
+        // 允许这种竞争，两者出示同一个渠道 key），所以只注入一次失败的话，可能被其中一方
+        // 消耗掉，另一方却把退款发成功了，“在发出去的路上失败”就不再成立。
         channel.failNextOutbound(Integer.MAX_VALUE);
         assertThat(scenario.cancelAsStudent(reservationId).get("status")).isEqualTo("REFUNDING");
 
@@ -116,8 +110,7 @@ class RefundRequestRecoveryIntegrationTest {
         assertThat(reservationRepository.findById(reservationId).orElseThrow().getStatus())
                 .isEqualTo(ReservationStatus.REFUNDING);
 
-        // The channel comes back. Nothing else happens: no user request, no callback.
-        // Recovery has to come from the platform itself.
+        // 渠道恢复了。之后什么都不发生：没有用户请求，没有回调。恢复只能来自平台自己。
         channel.failNextOutbound(0);
         awaitReservation(reservationId, ReservationStatus.CANCELLED);
 

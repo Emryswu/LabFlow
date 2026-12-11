@@ -95,7 +95,7 @@ class WorkOrderLockOrderAndRetireIntegrationTest {
 
         Long equipmentId = createEquipment(admin, "RETIRED-WO");
         Long workOrderId = createWorkOrder(student, equipmentId);
-        // Simulate a historical SUBMITTED work order left before retirement (or restored/legacy state).
+        // 模拟报废前遗留的一张 SUBMITTED 历史工单（或恢复后/旧版留下的状态）。
         Equipment equipment = equipmentRepository.findById(equipmentId).orElseThrow();
         equipment.retire();
         equipmentRepository.saveAndFlush(equipment);

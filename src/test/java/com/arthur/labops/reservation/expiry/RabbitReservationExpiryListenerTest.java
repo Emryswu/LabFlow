@@ -45,9 +45,8 @@ class RabbitReservationExpiryListenerTest {
     }
 
     /**
-     * The payment window rides the same work queue. An untagged payload must keep
-     * meaning "approval deadline" so messages written by the previous version
-     * still decode, and a tagged one must not be mistaken for an approval.
+     * 付款窗口走同一个工作队列。不带类型的消息必须仍表示“审批截止”，这样旧版本写入的
+     * 消息还能解码；带类型的消息不能被误认为审批。
      */
     @Test
     void taggedPayloadRoutesToThePaymentDeadline() {
@@ -108,10 +107,9 @@ class RabbitReservationExpiryListenerTest {
     }
 
     /**
-     * Critical boundary: when DB {@code expiresAt == schedule.deadline}, arriving even
-     * 30ms early must NOT fire early (which would fail {@code now >= expiresAt} and lose
-     * the deadline without rescheduling). Instead it cascades into the 100ms bucket
-     * and fires once {@code now >= deadline}.
+     * 关键边界：当数据库里 {@code expiresAt == schedule.deadline} 时，哪怕早到 30ms 也
+     * 不能提前触发（那样 {@code now >= expiresAt} 不成立，截止任务会丢失且不再重新调度）。
+     * 而是级联进 100ms 的桶，等 {@code now >= deadline} 时再触发。
      */
     @Test
     void thirtyMillisBeforeExactDeadlineCascadesInsteadOfFiringEarlyAndThenExpiresOnTime() {
@@ -145,14 +143,14 @@ class RabbitReservationExpiryListenerTest {
 
         String payload = ReservationDeadlinePayload.encode(ReservationDeadlineKind.APPROVAL, 88L, deadline);
 
-        // 30ms early: cascades instead of firing early.
+        // 早到 30ms：级联而不是提前触发。
         boundaryListener.expire(payload);
         assertThat(deadlineHandler.fired).isEmpty();
         assertThat(scheduler.scheduled)
                 .containsExactly(new ScheduledCall(ReservationDeadlineKind.APPROVAL, 88L, deadline));
         assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.PENDING);
 
-        // After the 100ms smallest bucket hops past deadline: fires and transitions to EXPIRED.
+        // 最小的 100ms 桶跳过截止时间之后：触发并转为 EXPIRED。
         clock.advanceMillis(100);
         boundaryListener.expire(payload);
         assertThat(deadlineHandler.fired)

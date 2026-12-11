@@ -27,15 +27,13 @@ import com.arthur.labops.user.PlatformUserRepository;
 import com.arthur.labops.user.UserRole;
 
 /**
- * The user-driven steps of a reservation's life, one transaction each:
- * create (PENDING) &rarr; decide (APPROVED, or AWAITING_PAYMENT for priced
- * equipment, or REJECTED) &rarr; cancel or complete.
+ * 预约生命周期中由用户触发的步骤，每步一个事务：
+ * 创建（PENDING）&rarr; 审批（APPROVED；收费设备为 AWAITING_PAYMENT；或 REJECTED）
+ * &rarr; 取消或完成。
  *
- * <p>The steps no user clicks live elsewhere: approval and payment deadlines in
- * {@code reservation.expiry}, the payment callback in {@code payment}, and the
- * database safety-net scan in {@code ReservationExpiryCompensationJob}.
- * {@link ReservationApplicationService} wraps {@link #create} in the
- * application locks.
+ * <p>没人点击的步骤在别处：审批和付款截止在 {@code reservation.expiry}，付款回调在
+ * {@code payment}，数据库兜底扫描在 {@code ReservationExpiryCompensationJob}。
+ * {@link ReservationApplicationService} 用应用锁包住 {@link #create}。
  */
 @Service
 public class ReservationService {
@@ -88,14 +86,14 @@ public class ReservationService {
         this.conflictHints = conflictHints;
     }
 
-    // ---------------------------------------------------------------- create
+    // ---------------------------------------------------------------- 创建
 
     /**
-     * Creates a PENDING reservation and arms its approval deadline.
+     * 创建一个 PENDING 预约，并设置它的审批截止时间。
      *
-     * <p>User and equipment PK locks serialize quota and slot mutations. Under RR,
-     * an empty conflict scan can lock the reservation PRIMARY supremum gap;
-     * concurrent insert intentions can then deadlock even on different equipment.
+     * <p>用户和设备的主键锁把配额和时段的修改串行化。在 RR 隔离级别下，一次结果为空的
+     * 冲突扫描可能锁住预约表 PRIMARY 索引的 supremum 间隙，之后并发的插入意向锁即使
+     * 落在不同设备上也可能死锁。
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationResponse create(CreateReservationRequest request) {
@@ -143,7 +141,7 @@ public class ReservationService {
         return requester;
     }
 
-    /** Row lock on the requester, so two requests from one user cannot both pass the quota check. */
+    /** 给申请人加行锁，这样同一个用户的两个请求不会都通过配额检查。 */
     private void lockUser(Long userId) {
         userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> BusinessException.unauthorized(
@@ -177,12 +175,11 @@ public class ReservationService {
         return reservationRepository.save(reservation);
     }
 
-    // ---------------------------------------------------------------- approve or reject
+    // ---------------------------------------------------------------- 批准或驳回
 
     /**
-     * A teacher or admin approves or rejects a PENDING reservation. Approval
-     * re-checks the slot under the equipment lock, then either confirms it (free
-     * equipment) or opens a payment order and arms the payment deadline.
+     * 老师或管理员批准或驳回一个 PENDING 预约。批准时会在设备锁下重新检查时段，然后
+     * 要么直接确认（免费设备），要么开出付款订单并设置付款截止时间。
      */
     @Transactional(isolation = Isolation.READ_COMMITTED, noRollbackFor = ReservationAlreadyExpiredException.class)
     public ReservationResponse decide(Long reservationId, ReservationDecisionRequest request) {
@@ -195,17 +192,16 @@ public class ReservationService {
         applyDecision(reservation, request.decision(), now);
         auditLogService.record(actor, "RESERVATION_" + request.decision().name(),
                 "RESERVATION", reservation.getId(), decisionDetail(reservation));
-        // Decided either way, so the approval deadline is spent. Drop it rather
-        // than leaving it parked until its original instant.
+        // 无论批准还是驳回都已有结论，审批截止就作废了。直接撤掉，而不是让它一直挂到
+        // 原定时间。
         eventPublisher.publishEvent(ReservationDeadlineEvent.disarm(
                 ReservationDeadlineKind.APPROVAL, reservation.getId(), reservation.getExpiresAt()));
         return ReservationResponse.from(reservation);
     }
 
     /**
-     * A reservation found already overdue is expired on the spot and the decision
-     * is refused. {@code decide} does not roll back on this exception, so the
-     * expiry is kept.
+     * 发现预约已经过期时，当场把它置为过期并拒绝这次审批。{@code decide} 遇到这个
+     * 异常不会回滚，所以过期状态会保留下来。
      */
     private void ensurePendingAndUnexpired(Reservation reservation, Instant now) {
         if (reservation.getStatus() != ReservationStatus.PENDING) {
@@ -238,9 +234,8 @@ public class ReservationService {
     }
 
     /**
-     * Free equipment goes straight to APPROVED, exactly as before payment existed.
-     * Priced equipment stops at AWAITING_PAYMENT: it keeps the slot, but only for
-     * the payment window, and an order is opened for the money.
+     * 免费设备直接变成 APPROVED，和引入支付之前完全一样。收费设备停在 AWAITING_PAYMENT：
+     * 它保留时段，但只保留一个付款窗口的时间，同时为这笔钱开出订单。
      */
     private void approveOrBill(Reservation reservation, Equipment equipment, Instant now) {
         long amountCents = ReservationPricing.amountCents(
@@ -258,15 +253,12 @@ public class ReservationService {
 
     private Instant resolvePaymentDeadline(Reservation reservation, Instant now) {
         if (!reservation.getStartTime().isAfter(now)) {
-            // A priced reservation whose slot has already begun cannot be given a
-            // payment window at all: any window would run into time the user is
-            // supposed to already be using, and closing it would take the slot away
-            // mid-session.
+            // 时段已经开始的收费预约根本不能给付款窗口：任何窗口都会占用用户本该已经在用的
+            // 时间，窗口关闭时还会在使用中途把时段收走。
             throw BusinessException.conflict(
                     "RESERVATION_START_ALREADY_PASSED", "预约开始时间已过，无法进入支付流程，请重新预约");
         }
-        // Never let the window outlive the slot it is holding. A reservation
-        // starting in two minutes must not get ten minutes to pay for it.
+        // 付款窗口绝不能比它占着的时段活得更久。两分钟后就开始的预约，不能给它十分钟去付款。
         Instant windowEnd = now.plus(paymentWindow);
         return windowEnd.isBefore(reservation.getStartTime())
                 ? windowEnd
@@ -279,12 +271,11 @@ public class ReservationService {
                 : "预约审批";
     }
 
-    // ---------------------------------------------------------------- cancel and complete
+    // ---------------------------------------------------------------- 取消与完成
 
     /**
-     * The owner (or an admin) cancels. {@link ReservationClosureService} decides
-     * what that means for the current status, including starting a refund for a
-     * PAID reservation.
+     * 所有者（或管理员）取消。当前状态下取消意味着什么由 {@link ReservationClosureService}
+     * 决定，包括为 PAID 预约发起退款。
      */
     @Transactional
     public ReservationResponse cancel(Long reservationId) {
@@ -323,15 +314,14 @@ public class ReservationService {
     }
 
     /**
-     * A teacher or admin marks a confirmed reservation as used. Slots nobody
-     * completes are completed by the compensation scan once they end.
+     * 老师或管理员把已确认的预约标记为已使用。没人点完成的时段，结束后由补偿扫描完成。
      */
     @Transactional
     public ReservationResponse complete(Long reservationId) {
         PlatformUser actor = currentUserService.getRequiredUser();
         ensureTeacherOrAdmin(actor);
         Reservation reservation = lockEquipmentAndReservation(reservationId);
-        // APPROVED (free) and PAID (settled) are the two confirmed forms.
+        // APPROVED（免费）和 PAID（已付款）是两种已确认形态。
         if (!ReservationStatuses.CONFIRMED.contains(reservation.getStatus())) {
             throw BusinessException.conflict("RESERVATION_NOT_COMPLETABLE", "只有已批准或已支付预约可以完成");
         }
@@ -342,7 +332,7 @@ public class ReservationService {
         return ReservationResponse.from(reservation);
     }
 
-    // ---------------------------------------------------------------- list
+    // ---------------------------------------------------------------- 列表
 
     @Transactional(readOnly = true)
     public Page<ReservationResponse> findAll(ReservationStatus status, Long equipmentId,
@@ -358,13 +348,11 @@ public class ReservationService {
                 reservation, conflicts.getOrDefault(reservation.getId(), List.of())));
     }
 
-    // ---------------------------------------------------------------- shared by the steps above
+    // ---------------------------------------------------------------- 以上各步共用
 
     /**
-     * Reservation state changes and work-order creation both touch the same
-     * equipment + reservation rows. Always acquire the equipment row first,
-     * then the reservation row, so concurrent approval/cancel/complete and
-     * fault reporting cannot form an Equipment <-> Reservation deadlock cycle.
+     * 预约状态变更和创建工单都会碰同一批设备行和预约行。总是先拿设备行、再拿预约行，
+     * 这样并发的批准、取消、完成和故障报修就不会形成 Equipment <-> Reservation 的死锁环。
      */
     private Reservation lockEquipmentAndReservation(Long reservationId) {
         Long equipmentId = reservationRepository.findEquipmentIdById(reservationId)
@@ -384,10 +372,9 @@ public class ReservationService {
     }
 
     /**
-     * The caller owns the equipment PK lock, so other slot writers cannot
-     * introduce a conflicting reservation until this transaction completes.
-     * Keep the current read; READ_COMMITTED avoids RR gap locking on the
-     * conflict range, including ranges that contain no reservations.
+     * 调用方持有设备主键锁，所以在本事务完成之前，其他写时段的操作没法插入冲突的预约。
+     * 保留当前读；READ_COMMITTED 避免 RR 在冲突范围上加间隙锁，包括范围内一条预约都
+     * 没有的情况。
      */
     private void ensureNoConflict(Long equipmentId, Instant start, Instant end, Long excludeId) {
         if (!reservationRepository.findConflictsForUpdate(

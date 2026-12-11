@@ -1,31 +1,29 @@
 package com.arthur.labops.reservation;
 
 /**
- * The reservation state machine's view of the money side.
+ * 预约状态机眼中的资金这一侧。
  *
- * <p>Declared here and implemented in {@code com.arthur.labops.payment} so the
- * dependency runs payment &rarr; reservation only. The reservation package must not
- * grow a compile-time dependency on the ledger, and the two services must not
- * form a Spring bean cycle.
+ * <p>接口在这里声明，在 {@code com.arthur.labops.payment} 里实现，这样依赖方向只有
+ * payment &rarr; reservation。预约包不能在编译期依赖账务，两个服务也不能形成 Spring
+ * bean 循环依赖。
  */
 public interface ReservationPaymentGateway {
 
     /**
-     * Opens the order a reservation must settle before it is confirmed.
+     * 开出预约在确认前必须结清的订单。
      *
-     * @return the order number, for audit detail
+     * @return 订单号，用于审计详情
      */
     String openOrder(Reservation reservation, long amountCents);
 
-    /** Closes an unpaid order because the payment window elapsed or the user cancelled. */
+    /** 因付款窗口已过或用户取消，关闭一个未付款的订单。 */
     void closeUnpaidOrder(Long reservationId);
 
     /**
-     * Asks the channel to refund everything still held for this reservation.
-     * An already fully refunded order lets the reservation reach CANCELLED immediately;
-     * otherwise it waits for the refund callback.
+     * 请渠道退还为这个预约持有的全部金额。订单已经全额退款时，预约可以立即变为
+     * CANCELLED；否则等退款回调。
      *
-     * @return true if a refund is pending, false if the order is already fully refunded
+     * @return 有退款在途时为 true，订单已全额退款时为 false
      */
     boolean requestFullRefund(Long reservationId);
 }

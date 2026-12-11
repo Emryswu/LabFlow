@@ -22,10 +22,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * The list page used to build its category filter from the rows it happened to
- * show, so a status filter or a page boundary made custom categories vanish.
- * The categories endpoint answers independently of both. Rows are rolled back
- * with the test transaction.
+ * 列表页以前用当前显示的行来构建类别筛选，所以状态筛选或分页边界会让自定义类别消失。
+ * 类别接口的结果不受这两者影响。数据随测试事务回滚。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -48,17 +46,17 @@ class EquipmentCategoriesIntegrationTest {
         Equipment homemade = new Equipment("CAT-" + System.nanoTime(), "自制测试装置", custom, "实验楼 T201");
         homemade.retire();
         equipmentRepository.saveAndFlush(homemade);
-        // Two rows with the same category come back once.
+        // 两行同一个类别，只返回一次。
         equipmentRepository.saveAndFlush(new Equipment("CAT2-" + System.nanoTime(), "第二台", custom, "实验楼 T202"));
 
-        // The device is invisible to a maintenance filter and to a one-row page...
+        // 这台设备在维修状态筛选和单行分页下都看不到……
         Map<String, Object> filtered = json(mockMvc.perform(get("/api/equipment")
                         .param("status", "MAINTENANCE").param("size", "1")
                         .header(HttpHeaders.AUTHORIZATION, student))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray(), new TypeReference<>() {});
         assertThat(filtered.get("content").toString()).doesNotContain(custom);
 
-        // ...but its category is still offered, and only once.
+        // ……但它的类别仍然会提供，而且只出现一次。
         List<String> categories = json(mockMvc.perform(get("/api/equipment/categories")
                         .header(HttpHeaders.AUTHORIZATION, student))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray(), new TypeReference<>() {});

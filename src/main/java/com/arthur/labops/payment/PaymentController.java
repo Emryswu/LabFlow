@@ -31,9 +31,8 @@ public class PaymentController {
     }
 
     /**
-     * Channel callback endpoint. Unauthenticated in the Spring Security sense — a
-     * gateway has no platform account — so the shared token stands in for the
-     * signature verification a real integration would do.
+     * 渠道回调接口。从 Spring Security 的角度看不需要认证（网关没有平台账号），
+     * 所以用共享令牌代替真实对接时会做的签名验证。
      */
     @PostMapping("/callback")
     PaymentCallbackResult callback(@RequestHeader(name = CALLBACK_TOKEN_HEADER, required = false) String token,

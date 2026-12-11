@@ -1,17 +1,16 @@
 package com.arthur.labops.payment;
 
 public enum PaymentOrderStatus {
-    /** Order opened, waiting for the channel to report a successful payment. */
+    /** 订单已开出，等渠道报告付款成功。 */
     AWAITING_PAYMENT,
     PAID,
     /**
-     * Money was collected against a reservation that is already closed — a
-     * payment that arrived after its window elapsed. The platform holds it and
-     * owes it back; this is not a settled order.
+     * 预约已经关闭，却收到了钱，也就是付款窗口过后才到账的付款。平台持有这笔钱并
+     * 需要退回，这不是一个已结清的订单。
      */
     REFUND_DUE,
     PARTIALLY_REFUNDED,
     REFUNDED,
-    /** Closed without payment (the payment window elapsed). */
+    /** 未付款即关闭（付款窗口已过）。 */
     CLOSED
 }

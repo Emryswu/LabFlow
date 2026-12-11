@@ -20,17 +20,14 @@ import com.arthur.labops.reservation.ReservationRepository;
 import com.arthur.labops.reservation.ReservationStatuses;
 
 /**
- * Database safety-net scan. If the local timer or a RabbitMQ delay message is
- * lost, this still expires overdue pending reservations, closes elapsed payment
- * windows, and syncs equipment status.
+ * 数据库兜底扫描。如果本地定时器或 RabbitMQ 延迟消息丢了，它仍会让逾期的待审批预约
+ * 过期、关闭已过的付款窗口，并同步设备状态。
  *
- * <p>It also completes APPROVED/PAID reservations whose slot has ended. Without
- * that they would hold the requester's quota forever, and every conflict check
- * and status sync would keep scanning a growing history.
+ * <p>它还会完成时段已结束的 APPROVED/PAID 预约。没有这一步，它们会永远占着申请人的
+ * 配额，每次冲突检查和状态同步都要扫描一份越来越长的历史。
  *
- * <p>Each reservation is handled in its own transaction and locked Equipment
- * &rarr; Reservation, the same order as approval and fault reporting, so the
- * scan cannot deadlock with them.
+ * <p>每个预约在独立事务里处理，按 Equipment &rarr; Reservation 加锁，和审批、故障报修
+ * 顺序一致，所以扫描不会和它们死锁。
  */
 @Component
 public class ReservationExpiryCompensationJob {
@@ -83,8 +80,8 @@ public class ReservationExpiryCompensationJob {
             }
         }
 
-        // Bounded per scan: a backlog (first deploy, long outage) drains over a few
-        // scans instead of one scan holding thousands of short transactions.
+        // 每次扫描有上限：积压（首次部署、长时间宕机）会分几次扫描消化掉，而不是一次扫描
+        // 跑上千个短事务。
         List<Long> endedIds = reservationRepository.findEndedIdsInStatus(
                 ReservationStatuses.CONFIRMED, now, PageRequest.of(0, completionBatchSize));
         for (Long reservationId : endedIds) {
@@ -95,10 +92,9 @@ public class ReservationExpiryCompensationJob {
             }
         }
 
-        // Only equipment whose status can change: a confirmed slot is in progress
-        // (should be IN_USE), or it is IN_USE and its slot may have closed. Syncing
-        // every device with any confirmed reservation took a row lock per device on
-        // every scan and grew with history.
+        // 只处理状态可能变化的设备：有已确认时段正在进行（应为 IN_USE），或者它是 IN_USE
+        // 而时段可能已经结束。对每台有已确认预约的设备都做同步，每次扫描都要给每台设备
+        // 加行锁，而且会随历史增长。
         TreeSet<Long> equipmentIds = new TreeSet<>(
                 reservationRepository.findEquipmentIdsWithReservationsInProgress(
                         ReservationStatuses.CONFIRMED, now));

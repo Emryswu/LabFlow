@@ -8,7 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class JwtProperties {
 
     /**
-     * HMAC secret for access tokens. Must be long enough for HS256 (>= 32 bytes).
+     * 访问令牌的 HMAC 密钥。长度必须满足 HS256（至少 32 字节）。
      */
     private String secret = "labflow-dev-only-change-me-32bytes-min!!";
 

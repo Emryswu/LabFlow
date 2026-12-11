@@ -49,11 +49,11 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * PESSIMISTIC_WRITE timeouts and {@code @Version} lost updates both become 409.
-     * Reservation writers: decide, cancel, complete, expiry, work-order cancellation.
-     * Work-order writers: claim, transition. Spring wraps Hibernate stale-state as
-     * {@link ObjectOptimisticLockingFailureException}; a raw JPA
-     * {@link OptimisticLockException} is mapped the same way if it reaches MVC.
+     * PESSIMISTIC_WRITE 超时和 {@code @Version} 丢失更新都转成 409。
+     * 会写预约的操作：审批、取消、完成、超时处理、工单取消。
+     * 会写工单的操作：认领、状态流转。Spring 把 Hibernate 的 stale-state 异常包装成
+     * {@link ObjectOptimisticLockingFailureException}；原生 JPA 的
+     * {@link OptimisticLockException} 如果传到 MVC 层，也按同样方式处理。
      */
     @ExceptionHandler({
             PessimisticLockingFailureException.class,

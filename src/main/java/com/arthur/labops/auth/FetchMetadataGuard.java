@@ -14,30 +14,26 @@ import org.springframework.stereotype.Component;
 import com.arthur.labops.common.BusinessException;
 
 /**
- * CSRF defence for the endpoints that read or write the refresh cookie.
+ * 读写刷新 cookie 的那几个接口的 CSRF 防护。
  *
- * <p>Everything else authenticates with a Bearer header, which a browser never
- * attaches on its own. login / refresh / logout are different: the refresh cookie
- * rides along automatically. {@code SameSite=Lax} keeps cross-site POSTs out, but it
- * is decided per <em>site</em> (registrable domain), so a page on a sibling
- * subdomain is same-site and its POST still carries the cookie.
+ * <p>其他接口都靠 Bearer 请求头认证，浏览器不会自己带上它。login / refresh / logout
+ * 不一样：刷新 cookie 会被浏览器自动带上。{@code SameSite=Lax} 能挡住跨站 POST，
+ * 但它按 <em>站点</em>（可注册域名）判断，所以兄弟子域名上的页面算同站，
+ * 它发的 POST 照样带 cookie。
  *
  * <ol>
- *   <li>{@code Sec-Fetch-Site} present: only {@code same-origin} (our own frontend)
- *       and {@code none} (typed or bookmarked navigation) pass. Page script cannot
- *       forge it.</li>
- *   <li>Absent, but {@code Origin} present: an older browser. Every cross-origin POST
- *       carries Origin, so its <em>full</em> origin (scheme, host, port) must be one
- *       of {@code labops.security.trusted-origins}. {@code null} and anything that is
- *       not a bare origin are rejected.</li>
- *   <li>Neither header: not a browser (scripts, health checks), not a CSRF vector.</li>
+ *   <li>有 {@code Sec-Fetch-Site}：只放行 {@code same-origin}（我们自己的前端）
+ *       和 {@code none}（手动输入或书签打开）。页面脚本伪造不了这个头。</li>
+ *   <li>没有它但有 {@code Origin}：老浏览器。跨源 POST 都会带 Origin，所以它的
+ *       <em>完整</em> 源（协议、主机、端口）必须在 {@code labops.security.trusted-origins}
+ *       里。{@code null} 和任何不是纯源的值都拒绝。</li>
+ *   <li>两个头都没有：不是浏览器（脚本、健康检查），不构成 CSRF 途径。</li>
  * </ol>
  *
- * <p>The backend cannot derive its public origin from the request: behind the BFF
- * the Host it sees is the BFF's upstream address. So the trusted list is
- * configuration, shared with the BFF through the {@code TRUSTED_ORIGINS} variable.
- * {@code Sec-Fetch-Mode} is never consulted: Node's fetch in the BFF adds
- * {@code sec-fetch-mode: cors} on its own when forwarding.
+ * <p>后端没法从请求推出自己对外的源：在 BFF 后面，它看到的 Host 是 BFF 的上游地址。
+ * 所以可信列表是配置项，通过 {@code TRUSTED_ORIGINS} 变量和 BFF 共用。
+ * 从不参考 {@code Sec-Fetch-Mode}：BFF 里 Node 的 fetch 转发时会自己加上
+ * {@code sec-fetch-mode: cors}。
  */
 @Component
 public class FetchMetadataGuard {
@@ -72,9 +68,9 @@ public class FetchMetadataGuard {
     }
 
     /**
-     * {@code scheme://host[:port]} in lower case with the scheme's default port
-     * dropped, the way a browser serialises Origin. Returns null for {@code null},
-     * unparseable values, and anything carrying a path, query or credentials.
+     * 按浏览器序列化 Origin 的方式得到 {@code scheme://host[:port]}：全小写，
+     * 去掉协议的默认端口。遇到 {@code null}、解析不了的值，以及带路径、查询串
+     * 或凭据的值，返回 null。
      */
     static String normalise(String origin) {
         if (origin == null) {

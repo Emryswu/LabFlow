@@ -90,7 +90,7 @@ class ChannelRefundAutoCancellationIntegrationTest {
             assertThat(order.getRefundedCents()).isEqualTo(PRICE_CENTS);
         });
         assertThat(requestRepository.findByOrderNoOrderByIdAsc(orderNo)).isEmpty();
-        // A new overlapping reservation can be approved without a manual cancellation.
+        // 不用人工取消，新的重叠预约就能被批准。
         Long replacement = scenario.createReservation(equipmentId, 1);
         assertThat(scenario.approve(replacement).get("status")).isEqualTo("AWAITING_PAYMENT");
     }
@@ -122,8 +122,7 @@ class ChannelRefundAutoCancellationIntegrationTest {
         Reservation paid = reservationRepository.findById(reservationId).orElseThrow();
         String orderNo = PaymentService.orderNoFor(reservationId);
 
-        // The channel refunded before the session started, but its callback was
-        // delayed. Cancellation depends on processing time, not occurredAt.
+        // 渠道在时段开始前就退了款，但回调延迟了。取消与否看处理时间，不看 occurredAt。
         var request = new PaymentCallbackRequest(orderNo, "USED-REFUND-" + reservationId,
                 PaymentTransactionType.REFUND, PRICE_CENTS, "CH-USED-" + reservationId,
                 PaymentCallbackRequest.STATUS_SUCCESS, start.minusSeconds(60));
@@ -151,7 +150,7 @@ class ChannelRefundAutoCancellationIntegrationTest {
         var request = new PaymentCallbackRequest(orderNo, entry.channelTxnId(), PaymentTransactionType.REFUND,
                 entry.amountCents(), entry.channelTxnId(), entry.status(), entry.occurredAt());
 
-        // Call the ingest directly so the simulator cannot swallow a replay error.
+        // 直接调用 ingest，免得模拟器把重放时的错误吞掉。
         for (int attempt = 0; attempt < 2; attempt++) {
             var result = callbackIngest.ingest(request);
             assertThat(result.accepted()).isFalse();

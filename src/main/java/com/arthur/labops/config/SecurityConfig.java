@@ -45,8 +45,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/reservations/*/complete").hasAnyRole("TEACHER", "ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/reservations/*/cancel").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/reservations/**").authenticated()
-                        // The channel has no platform account; the endpoint verifies a
-                        // shared token itself, standing in for signature verification.
+                        // 支付渠道没有平台账号；接口自己校验共享令牌，用来代替签名验证。
                         .requestMatchers(HttpMethod.POST, "/api/payments/callback").permitAll()
                         .requestMatchers("/api/payments/**").authenticated()
                         .requestMatchers("/api/reconciliation/**").hasRole("ADMIN")

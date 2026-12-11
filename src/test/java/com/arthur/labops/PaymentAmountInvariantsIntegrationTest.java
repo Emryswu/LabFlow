@@ -34,14 +34,11 @@ import com.arthur.labops.workorder.FaultWorkOrderRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * The channel saying SUCCESS is not the same as the channel being right.
+ * 渠道说 SUCCESS，不等于渠道说得对。
  *
- * <p>Every earlier round protected the <em>delivery</em> of money movements —
- * that a callback lands once, that an outbound request survives a failure, that
- * an intent stops applying when the reservation does. None of them ever asked
- * whether the amount on a movement made sense against the order it settles. A
- * ledger that folds on whatever number arrives is a ledger that can be told a
- * 6000-cent booking was paid for a single cent.
+ * <p>之前每一轮保护的都是资金变动的<em>投递</em>：回调只落地一次，出站请求能扛过失败，
+ * 预约失效时意图也随之失效。从没有人问过一次资金变动上的金额，对它要结清的订单来说
+ * 合不合理。来什么数就记什么的流水，就能被人告知一笔 6000 分的预约用一分钱付清了。
  */
 @SpringBootTest(properties = {
         "labops.payment.window=10m",
@@ -93,10 +90,8 @@ class PaymentAmountInvariantsIntegrationTest {
     }
 
     /**
-     * A payment for less than the order is owed must not settle it. Folding the
-     * amount on unconditionally and stamping the order PAID means one cent buys a
-     * booking — the callback carries the amount, so not comparing it is the
-     * ledger choosing to trust a number it was handed.
+     * 少于订单应付金额的付款不能把订单结清。不加判断就把金额记上并把订单标为 PAID，
+     * 等于一分钱就能买下一次预约：金额是回调带来的，不去比对就是流水选择相信别人塞给它的数字。
      */
     @Test
     void aPaymentForLessThanTheAmountDueDoesNotSettleTheOrder() throws Exception {
@@ -122,7 +117,7 @@ class PaymentAmountInvariantsIntegrationTest {
                 .isEqualTo(ReservationStatus.AWAITING_PAYMENT);
     }
 
-    /** Control: the amount that is actually owed settles the order as before. */
+    /** 对照组：实际应付的金额照常结清订单。 */
     @Test
     void aPaymentForExactlyTheAmountDueSettlesTheOrder() throws Exception {
         Long equipmentId = scenario.createPricedEquipment("AMT-EXACT", HOURLY_PRICE_CENTS);
@@ -141,9 +136,8 @@ class PaymentAmountInvariantsIntegrationTest {
     }
 
     /**
-     * Refunding more than was ever paid drives {@code refundedCents} past
-     * {@code paidCents}, which makes the order's net negative — the platform's own
-     * books claiming the channel owes it money for a booking the user paid for.
+     * 退款超过实际付款，会让 {@code refundedCents} 超过 {@code paidCents}，订单净额变成
+     * 负数：平台自己的账反过来声称，用户付过钱的预约，渠道还欠平台钱。
      */
     @Test
     void aRefundLargerThanWhatWasPaidIsRejected() throws Exception {
@@ -171,15 +165,11 @@ class PaymentAmountInvariantsIntegrationTest {
     }
 
     /**
-     * The stale-amount retry, which is the version of this that survives every
-     * guard added so far.
+     * 金额过期的重试，这是到目前为止加的所有校验都挡不住的那种情况。
      *
-     * <p>A cancellation owes a full refund, the first attempt fails, and before
-     * the retry runs an operator refunds part of it at the channel's end. The
-     * retry's guard only asks whether anything is still refundable — and
-     * something is — so it sends the amount frozen into the request when it was
-     * created. Both sides then record more refunded than was ever paid, and
-     * because both sides agree, reconciliation reports the books as balanced.
+     * <p>一次取消欠一笔全额退款，第一次尝试失败了，重试之前运营人员又在渠道那边退了一部分。
+     * 重试的校验只问“还有没有可退的”，而确实还有，于是它发出了请求创建时冻结在里面的金额。
+     * 结果两边记的退款都超过了实际付款，而因为两边一致，对账会报账是平的。
      */
     @Test
     void aRefundRetryDoesNotSendAnAmountThatIsNoLongerOwed() throws Exception {
@@ -197,8 +187,8 @@ class PaymentAmountInvariantsIntegrationTest {
                         .filter(request -> request.getStatus() == PaymentRequestStatus.FAILED)
                         .isPresent());
 
-        // An operator refunds part of it directly at the channel while our request
-        // is still stuck. The callback lands, so the local ledger knows.
+        // 我们的请求还卡着的时候，运营人员直接在渠道那边退了一部分。回调到了，所以本地流水
+        // 是知道的。
         channel.refund(orderNo, 2_000L);
         Await.until("the out-of-band partial refund to be recorded", () ->
                 orderRepository.findByOrderNo(orderNo).orElseThrow().getRefundedCents() == 2_000L);

@@ -74,10 +74,9 @@ public class RabbitReservationExpiryListener {
         Instant deadline = decoded.deadlineInstant();
         if (deadline != null && scheduler != null) {
             Instant now = clock.instant();
-            // Any positive remaining time (even 1~50ms) must cascade through the
-            // smallest bucket rather than firing early: DB expiresAt may equal
-            // schedule deadline, so firing even 30ms early would fail now >= deadline
-            // without rescheduling.
+            // 只要还剩正数时间（哪怕只有 1~50ms），都必须经由最小的桶级联，而不能提前触发：
+            // 数据库里的 expiresAt 可能正好等于调度的截止时间，提前哪怕 30ms 触发也会让
+            // now >= deadline 不成立，而且不会重新调度。
             if (now.isBefore(deadline)) {
                 if (!activeCheck.isWaitingFor(decoded.kind(), decoded.reservationId())) {
                     log.debug("Lazy-disarm dropping settled RabbitMQ deadline kind={} reservationId={} deadline={}",

@@ -16,13 +16,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * Schedules reservation deadlines via an <strong>O(1) fixed time-bucket delay ladder</strong>
- * with queue-level TTL + dead-lettering to the shared expiry work queue.
+ * 通过<strong>O(1) 的固定时间桶延迟阶梯</strong>调度预约截止，用队列级 TTL + 死信转入
+ * 共享的过期工作队列。
  *
- * <p>Unlike per-reservation private queues (O(N) broker queues) or a single FIFO queue
- * with per-message expiration (HOL blocking), each fixed bucket queue holds messages
- * sharing one uniform {@code x-message-ttl}. Payloads carry their target epoch millisecond
- * so the consumer cascades multi-step delays and lazily drops already-settled deadlines.
+ * <p>不同于每个预约一个私有队列（broker 上 O(N) 个队列），也不同于单个 FIFO 队列配合
+ * 按消息过期（队首阻塞），每个固定桶队列里的消息共享同一个 {@code x-message-ttl}。
+ * 消息体携带目标 epoch 毫秒，消费者据此级联完成多段延迟，并延迟丢弃已有结论的截止任务。
  */
 @Component
 @ConditionalOnProperty(name = "labops.reservation-expiry.mode", havingValue = "rabbit")
@@ -69,7 +68,7 @@ public class RabbitReservationExpiryScheduler implements ReservationExpirySchedu
         String bucketQueue = topology.bucketQueueName(bucketMs);
         ensureBucketDeclared(bucketQueue, bucketMs);
 
-        // Default exchange routes directly to the shared fixed-TTL bucket queue.
+        // 默认 exchange 直接路由到共享的固定 TTL 桶队列。
         rabbitTemplate.convertAndSend("", bucketQueue, body);
         log.info(
                 "RabbitMQ deadline scheduled kind={} reservationId={} remainingMs={} bucketMs={} deadline={} bucketQueue={} dlx={}",
@@ -83,11 +82,10 @@ public class RabbitReservationExpiryScheduler implements ReservationExpirySchedu
     }
 
     /**
-     * Lightweight no-op under the shared O(1) bucket topology.
+     * 在共享 O(1) 桶拓扑下是一个轻量的空操作。
      *
-     * <p>Shared bucket queues must never be deleted on individual cancellations.
-     * Settled reservations are lazily dropped on the next bucket hop (before
-     * re-scheduling) and remain guarded by entity state checks on final firing.
+     * <p>共享桶队列绝不能因为单个取消而删除。已有结论的预约会在下一次跳桶时（重新调度前）
+     * 被延迟丢弃，最终触发时仍有实体状态检查把关。
      */
     @Override
     public void cancel(ReservationDeadlineKind kind, Long reservationId, Instant deadline) {
@@ -102,9 +100,8 @@ public class RabbitReservationExpiryScheduler implements ReservationExpirySchedu
     }
 
     private void ensureBucketDeclared(String queueName, long bucketMs) {
-        // A process-local declaration cache cannot prove that the broker still
-        // has the queue after a restart, replacement, or administrative deletion.
-        // Queue declaration is idempotent; declare before routing each message.
+        // 进程内的声明缓存证明不了 broker 在重启、替换或被管理员删除后还有这个队列。
+        // 声明队列是幂等的；每条消息路由前都先声明一次。
         Map<String, Object> args = new HashMap<>();
         args.put("x-message-ttl", bucketMs);
         args.put("x-dead-letter-exchange", topology.getExpiryExchange());

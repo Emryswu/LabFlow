@@ -48,18 +48,17 @@ import com.arthur.labops.user.PlatformUserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Delay-queue compensation and {@code expireIfPending} races.
+ * 延迟队列补偿与 {@code expireIfPending} 之间的竞争。
  *
- * <p>CI default (H2 + local lock + local scheduler): these tests call
- * {@link ReservationExpiryCompensationJob}, {@link ReservationExpirationService},
- * and a constructed {@link RabbitReservationExpiryListener} directly. They do not
- * wait on {@code TaskScheduler} and do not need a broker.
+ * <p>CI 默认配置（H2 + 本地锁 + 本地调度器）下，这些测试直接调用
+ * {@link ReservationExpiryCompensationJob}、{@link ReservationExpirationService}，
+ * 以及手动构造的 {@link RabbitReservationExpiryListener}。它们不等待
+ * {@code TaskScheduler}，也不需要 broker。
  *
- * <p>Real Rabbit HOL ordering stays in
- * {@link com.arthur.labops.reservation.expiry.RabbitReservationExpiryOrderingIntegrationTest},
- * which skips unless {@code 127.0.0.1:5672} is open. Lock order
- * {@code Equipment → Reservation} for compensation is owned by
- * {@link ReservationLockOrderIntegrationTest}.
+ * <p>真实 Rabbit 的队首阻塞顺序测试放在
+ * {@link com.arthur.labops.reservation.expiry.RabbitReservationExpiryOrderingIntegrationTest}，
+ * {@code 127.0.0.1:5672} 没开时会跳过。补偿的加锁顺序 {@code Equipment → Reservation}
+ * 由 {@link ReservationLockOrderIntegrationTest} 负责。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -107,10 +106,9 @@ class ReservationExpiryConcurrencyTest {
     private AuditLogService auditLogService;
 
     /**
-     * Invariant: compensation expires only overdue PENDING rows; APPROVED with a
-     * stale {@code expiresAt} and future PENDING rows are left untouched.
-     * Scanning twice is idempotent. Failure: {@code expireIfPending} ignores
-     * status, or {@code findOverduePendingIds} drops {@code expiresAt <= now}.
+     * 不变式：补偿只让逾期的 PENDING 行过期；{@code expiresAt} 已过时的 APPROVED 行和
+     * 尚未到期的 PENDING 行保持不变。扫描两次是幂等的。失败表现：{@code expireIfPending}
+     * 不看状态，或 {@code findOverduePendingIds} 丢掉了 {@code expiresAt <= now}。
      */
     @Test
     void compensationExpiresOnlyOverduePendingRowsAndIsIdempotent() {
@@ -130,9 +128,9 @@ class ReservationExpiryConcurrencyTest {
     }
 
     /**
-     * Invariant: a late delay message (Rabbit listener / local scheduler / compensation)
-     * must not expire APPROVED, CANCELLED, or COMPLETED.
-     * Failure: {@code expireIfPending} checks only {@code expiresAt}.
+     * 不变式：迟到的延迟消息（Rabbit 监听器 / 本地调度器 / 补偿）不能让 APPROVED、
+     * CANCELLED 或 COMPLETED 过期。
+     * 失败表现：{@code expireIfPending} 只检查 {@code expiresAt}。
      */
     @Test
     void staleExpiryDoesNotRevertApprovedCancelledOrCompleted() {
@@ -155,9 +153,8 @@ class ReservationExpiryConcurrencyTest {
     }
 
     /**
-     * Invariant: duplicate Rabbit consume of the same overdue id expires once
-     * and writes a single system audit row. The listener is constructed here so
-     * default CI (local expiry mode) still covers the consume path.
+     * 不变式：Rabbit 重复消费同一个逾期 id，只过期一次，只写一行系统审计。在这里手动
+     * 构造监听器，这样默认 CI（本地过期模式）也能覆盖消费路径。
      */
     @Test
     void rabbitListenerDuplicateConsumeExpiresOnce() {
@@ -175,11 +172,9 @@ class ReservationExpiryConcurrencyTest {
     }
 
     /**
-     * Invariant: two concurrent expire attempts on the same overdue PENDING write
-     * EXPIRED once and emit a single system audit row.
-     * Trigger: two {@code REQUIRES_NEW} {@code expireIfPending} calls after a barrier.
-     * Failure: missing row lock lets both see PENDING, or audit is recorded when
-     * expire returns false.
+     * 不变式：对同一个逾期 PENDING 的两次并发过期尝试，只写一次 EXPIRED，只产生一行系统审计。
+     * 触发方式：屏障之后两个 {@code REQUIRES_NEW} 的 {@code expireIfPending} 调用。
+     * 失败表现：缺少行锁让两边都看到 PENDING，或者 expire 返回 false 时也记了审计。
      */
     @Test
     void concurrentExpireIfPendingIsIdempotentAndAuditsOnce() throws Exception {
@@ -211,8 +206,7 @@ class ReservationExpiryConcurrencyTest {
     }
 
     /**
-     * Invariant: an overdue PENDING is never APPROVED; teacher decide and
-     * compensation agree on EXPIRED (HTTP 409).
+     * 不变式：逾期的 PENDING 永远不会被 APPROVED；老师审批和补偿都认定为 EXPIRED（HTTP 409）。
      */
     @Test
     void concurrentApproveAndExpireOnOverdueNeverLeaveApproved() throws Exception {
@@ -248,8 +242,8 @@ class ReservationExpiryConcurrencyTest {
     }
 
     /**
-     * Invariant: cancel vs expire of an overdue PENDING ends in CANCELLED or
-     * EXPIRED, never PENDING, and both writers must not succeed.
+     * 不变式：对逾期 PENDING 的取消和过期竞争，结果是 CANCELLED 或 EXPIRED，永远不会是
+     * PENDING，而且两个写入方不能都成功。
      */
     @Test
     void concurrentCancelAndExpireLeaveSingleTerminalStatus() throws Exception {
@@ -284,9 +278,9 @@ class ReservationExpiryConcurrencyTest {
     }
 
     /**
-     * Invariant: one {@code expireIfPending} failure must not stop later ids.
-     * Each id is {@code REQUIRES_NEW}; the job catches per row.
-     * Failure: an uncaught exception aborts the scan loop.
+     * 不变式：一次 {@code expireIfPending} 失败不能挡住后面的 id。每个 id 都是
+     * {@code REQUIRES_NEW}；任务按行捕获异常。
+     * 失败表现：未捕获的异常中断了扫描循环。
      */
     @Test
     void compensationContinuesAfterOneReservationFails() {
@@ -317,7 +311,7 @@ class ReservationExpiryConcurrencyTest {
     }
 
     /**
-     * Invariant: EXPIRED is not a conflicting status, so the window can be booked again.
+     * 不变式：EXPIRED 不是冲突状态，所以这个时间窗口可以再被预约。
      */
     @Test
     void expiredSlotCanBeBookedAgain() throws Exception {
@@ -353,8 +347,7 @@ class ReservationExpiryConcurrencyTest {
     }
 
     /**
-     * Invariant: a delay message for a missing row is a no-op so the listener
-     * does not fail the consume.
+     * 不变式：针对不存在的行的延迟消息是空操作，监听器不会让这次消费失败。
      */
     @Test
     void expireIfPendingUnknownIdReturnsFalse() {

@@ -1,9 +1,8 @@
 package com.arthur.labops.auth;
 
 /**
- * Result of a committed refresh-token transaction. {@link AuthService} maps
- * this to HTTP <em>after</em> the transaction has returned, so a reuse
- * revocation cannot roll back with a {@code BusinessException}.
+ * 已提交的刷新令牌事务的结果。{@link AuthService} 在事务返回<em>之后</em>
+ * 才把它映射成 HTTP 响应，这样重用触发的吊销不会随 {@code BusinessException} 一起回滚。
  */
 public record RefreshOutcome(Kind kind, IssuedAuthSession session) {
 

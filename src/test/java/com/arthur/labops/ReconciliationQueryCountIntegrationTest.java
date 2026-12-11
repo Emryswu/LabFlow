@@ -20,9 +20,8 @@ import com.arthur.labops.payment.reconcile.ReconciliationService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Reconciliation reads each balanced order's status. It used to do that with one
- * query per order, so a busy day cost as many round trips as it had orders. The
- * number of statements must stay flat as the day gets busier.
+ * 对账要读每个已平账订单的状态。以前是每个订单一条查询，所以订单多的一天就要来回
+ * 那么多次。语句数量必须不随当天订单增多而增长。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:reconcile-query-count;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE",

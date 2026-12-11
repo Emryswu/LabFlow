@@ -21,9 +21,8 @@ import com.arthur.labops.workorder.FaultWorkOrderRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * An ABANDONED request whose ticket write was lost must still end up with exactly
- * one ticket: the status commits before the ticket's own transaction, and nothing
- * else ever looks at an ABANDONED request again.
+ * 工单写入丢失的 ABANDONED 请求，最终也必须恰好有一张工单：状态先于工单自己的事务
+ * 提交，而之后再也没有别的东西会回头看 ABANDONED 请求。
  */
 @SpringBootTest(properties = {
         "labops.payment.window=10m",
@@ -59,8 +58,7 @@ class AbandonedPaymentTicketBackstopIntegrationTest {
 
     @Test
     void backstopRaisesTheLostTicketOnceAndOnlyOnce() {
-        // The state the dispatch path leaves behind when markFailed committed
-        // ABANDONED and the follow-up ticket transaction then threw.
+        // 发送路径在 markFailed 提交了 ABANDONED、随后的工单事务又抛异常时留下的状态。
         String refundKey = PaymentIdempotency.cancellationRefund(orderNo);
         PaymentRequest request = abandoned(orderNo, refundKey);
         String ticketKey = "outbound|" + refundKey;
@@ -84,8 +82,7 @@ class AbandonedPaymentTicketBackstopIntegrationTest {
 
     @Test
     void requestsWithoutAResolvableOrderAreNotRescannedForever() {
-        // The ticket service can only audit these; selecting them would write the
-        // same audit line on every scan.
+        // 工单服务对这些只能记审计日志；把它们选出来，每次扫描都会写同一行审计。
         String unknownOrder = "LF-UNKNOWN-" + System.nanoTime();
         abandoned(unknownOrder, PaymentIdempotency.cancellationRefund(unknownOrder));
 

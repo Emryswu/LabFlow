@@ -6,7 +6,7 @@ import com.arthur.labops.equipment.EquipmentStatus;
 import com.arthur.labops.user.PlatformUser;
 import com.arthur.labops.user.UserRole;
 
-/** Query filters for work-order lists. */
+/** 工单列表的查询筛选。 */
 public final class WorkOrderSpecifications {
 
     private static final Specification<FaultWorkOrder> FAULT = (root, query, builder) ->
@@ -30,9 +30,8 @@ public final class WorkOrderSpecifications {
     }
 
     /**
-     * The list endpoint's filters, narrowed to what the caller may see: admins see
-     * everything, technicians see claimable orders and their own, teachers see
-     * fault orders, students see only the fault orders they reported.
+     * 列表接口的筛选条件，收窄到调用方能看的范围：管理员看全部，技术员看可认领的和
+     * 自己的工单，老师看故障工单，学生只看自己报修的故障工单。
      */
     static Specification<FaultWorkOrder> search(WorkOrderStatus status, WorkOrderPriority priority,
                                                 Long equipmentId, PlatformUser actor) {

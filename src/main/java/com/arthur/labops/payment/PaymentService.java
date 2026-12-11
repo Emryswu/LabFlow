@@ -9,12 +9,11 @@ import com.arthur.labops.reservation.Reservation;
 import com.arthur.labops.reservation.ReservationPaymentGateway;
 
 /**
- * The reservation state machine's entry point into the ledger.
+ * 预约状态机进入账务的入口。
  *
- * <p>Every method here runs inside the caller's transaction and inside its lock
- * order (Equipment &rarr; Reservation &rarr; PaymentOrder). Nothing here talks to the
- * channel directly: an outbound call is published as an event and made after
- * commit, so a rolled-back cancellation can never leave a refund in flight.
+ * <p>这里的每个方法都运行在调用方的事务里，并遵守调用方的加锁顺序
+ * （Equipment &rarr; Reservation &rarr; PaymentOrder）。这里不会直接调用渠道：
+ * 出站调用以事件形式发布，提交后才执行，所以回滚了的取消绝不会留下一笔在途退款。
  */
 @Service
 public class PaymentService implements ReservationPaymentGateway {
@@ -31,9 +30,8 @@ public class PaymentService implements ReservationPaymentGateway {
     }
 
     /**
-     * Order numbers are derived from the reservation id rather than random, so a
-     * reservation has exactly one order for its whole life and a replayed
-     * scenario produces byte-identical bills.
+     * 订单号由预约 id 推出而不是随机生成，所以一个预约在整个生命周期里只有一个订单，
+     * 重放同一场景得到的账单逐字节相同。
      */
     public static String orderNoFor(Long reservationId) {
         return String.format("LF%08d", reservationId);
@@ -63,9 +61,8 @@ public class PaymentService implements ReservationPaymentGateway {
             return;
         }
         order.close();
-        // The order will never be paid, so the intent to charge for it is spent.
-        // Left standing, the retry job would keep offering it to the channel long
-        // after the reservation was given back.
+        // 这个订单永远不会再付款了，所以扣款意图作废。如果留着，重试任务会在预约
+        // 释放很久之后还一直把它发给渠道。
         dispatchService.abandonIntent(PaymentIdempotency.payment(order.getOrderNo()));
         log.info("Payment order closed unpaid orderNo={} reservationId={}", order.getOrderNo(), reservationId);
     }
@@ -78,10 +75,8 @@ public class PaymentService implements ReservationPaymentGateway {
         if (refundable <= 0) {
             return false;
         }
-        // Durable and keyed. The channel call happens after this transaction
-        // commits, and a failure there is retried rather than lost — a refund that
-        // never left the building is invisible to reconciliation, because neither
-        // side has it and both sides therefore agree.
+        // 持久化并带 key。渠道调用在本事务提交后才发生，失败了会重试而不是丢掉。
+        // 一笔根本没发出去的退款，对账是发现不了的：双方都没有它，所以两边账是平的。
         dispatchService.enqueue(
                 order.getOrderNo(),
                 PaymentTransactionType.REFUND,

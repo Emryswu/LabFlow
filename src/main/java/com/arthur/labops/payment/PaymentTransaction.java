@@ -12,12 +12,11 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /**
- * Local payment ledger. Exactly one row per accepted channel callback.
+ * 本地支付流水。每个被接受的渠道回调恰好对应一行。
  *
- * <p>{@code idempotency_key} carries a unique index, so a replayed callback loses
- * the insert at the database rather than at an application-level "have I seen
- * this?" check. The read-then-write check would still let two concurrent
- * deliveries of the same callback both pass.
+ * <p>{@code idempotency_key} 上有唯一索引，所以重放的回调会在数据库插入时落败，
+ * 而不是靠应用层“我见过这个吗”的检查。先读后写的检查仍会让同一个回调的两次
+ * 并发投递都通过。
  */
 @Entity
 @Table(name = "payment_transactions")
@@ -77,7 +76,7 @@ public class PaymentTransaction {
     public Instant getOccurredAt() { return occurredAt; }
     public Instant getCreatedAt() { return createdAt; }
 
-    /** Signed contribution to the order's net balance. */
+    /** 对订单净额的带符号贡献。 */
     public long signedCents() {
         return type == PaymentTransactionType.REFUND ? -amountCents : amountCents;
     }

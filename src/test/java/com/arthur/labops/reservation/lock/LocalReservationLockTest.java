@@ -16,9 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 /**
- * Default CI lock ({@code labops.reservation-lock.mode=local}). Same-equipment
- * overlapping dates are serialized in ascending UTC-day order, while distinct
- * dates on the same equipment run concurrently without blocking each other.
+ * 默认的 CI 锁（{@code labops.reservation-lock.mode=local}）。同一设备上日期重叠的请求
+ * 按 UTC 日期升序串行，同一设备上不同日期的请求并发执行，互不阻塞。
  */
 class LocalReservationLockTest {
 

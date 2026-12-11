@@ -97,7 +97,7 @@ public class RedisReservationLock implements ReservationLock {
                 acquired.add(new HeldLock(key, token));
                 log.info("Redis reservation lock acquired key={}", key);
             }
-            // Database/JPA failures from the supplier must not be translated into Redis 503s.
+            // supplier 里的数据库/JPA 异常不能被转换成 Redis 的 503。
             return action.get();
         } finally {
             for (int i = acquired.size() - 1; i >= 0; i--) {
@@ -140,8 +140,7 @@ public class RedisReservationLock implements ReservationLock {
                         result);
             }
         } catch (DataAccessException ignored) {
-            // The lock has a lease and expires on its own; a failed release must not
-            // turn an already-committed booking into an error.
+            // 锁有租期，会自己过期；释放失败不能把一个已经提交的预约变成报错。
         }
     }
 

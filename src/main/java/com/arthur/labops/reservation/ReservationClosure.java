@@ -1,10 +1,10 @@
 package com.arthur.labops.reservation;
 
 public enum ReservationClosure {
-    /** Closed outright; no money was involved or none had moved yet. */
+    /** 直接关闭；不涉及钱，或者钱还没动。 */
     CANCELLED,
-    /** Money had moved: the reservation is in REFUNDING until the refund callback lands. */
+    /** 钱已经动了：预约处于 REFUNDING，直到退款回调到达。 */
     REFUND_PENDING,
-    /** Nothing to do — already closed, or already on its way out. */
+    /** 无事可做：已经关闭，或者已经在关闭途中。 */
     NOT_CLOSEABLE
 }

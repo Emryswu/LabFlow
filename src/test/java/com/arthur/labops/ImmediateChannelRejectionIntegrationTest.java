@@ -20,10 +20,8 @@ import com.arthur.labops.payment.channel.SimulatedPaymentChannel;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * A terminal rejection can callback synchronously, before attempt() has returned
- * to mark that outbound call SENT. The callback must still advance the intent to
- * a fresh channel key, and completion of the old attempt must not overwrite that
- * newer state afterwards.
+ * 最终拒绝可能同步回调，在 attempt() 返回、把这次出站调用标为 SENT 之前就到了。
+ * 回调仍必须把意图推进到新的渠道 key，旧尝试随后的完成写入也不能覆盖这个更新的状态。
  */
 @SpringBootTest(properties = {
         "labops.payment.window=10m",

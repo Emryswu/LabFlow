@@ -7,7 +7,7 @@ import org.springframework.data.jpa.domain.Specification;
 import com.arthur.labops.user.PlatformUser;
 import com.arthur.labops.user.UserRole;
 
-/** The filters behind the reservation list: what the caller asked for, narrowed to what their role may see. */
+/** 预约列表背后的筛选：调用方要的条件，再收窄到他的角色能看的范围。 */
 final class ReservationSpecifications {
 
     private ReservationSpecifications() {
@@ -16,7 +16,7 @@ final class ReservationSpecifications {
     static Specification<Reservation> search(ReservationStatus status, Long equipmentId,
                                              Instant from, Instant to, PlatformUser actor) {
         Specification<Reservation> specification = (root, query, builder) -> builder.conjunction();
-        // Reservations touching [from, to): what a calendar for that window has to draw.
+        // 与 [from, to) 有交集的预约：这个时间窗口的日历上需要画出来的就是这些。
         if (from != null) {
             specification = specification.and((root, query, builder) ->
                     builder.greaterThan(root.get("endTime"), from));
@@ -42,8 +42,7 @@ final class ReservationSpecifications {
                     builder.equal(root.get("requesterId"), actor.getId()));
         }
         if (actor.getRole() == UserRole.TECHNICIAN) {
-            // Technicians care about equipment availability, so they only see
-            // reservations that are pending or hold the slot.
+            // 技术员关心的是设备可不可用，所以只看待审批或占着时段的预约。
             return specification.and((root, query, builder) ->
                     root.get("status").in(ReservationStatus.PENDING, ReservationStatus.APPROVED,
                             ReservationStatus.AWAITING_PAYMENT, ReservationStatus.PAID));

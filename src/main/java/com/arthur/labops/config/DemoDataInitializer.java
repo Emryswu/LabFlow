@@ -77,15 +77,14 @@ public class DemoDataInitializer implements ApplicationRunner {
                 equipment("AUTO-009", "全自动生化分析仪", "生命科学", "生科楼 C118", "Mindray", "BS-430", "梁老师", LocalDate.of(2024, 2, 21), "面向批量生化指标检测与教学实验")
         ));
 
-        // Two priced seeds so the demo has both branches of approval: the free
-        // equipment goes straight to APPROVED, the priced ones stop at
-        // AWAITING_PAYMENT with an order open.
+        // 两台收费的种子设备，让演示能走到审批的两个分支：免费设备直接变成
+        // APPROVED，收费设备停在 AWAITING_PAYMENT 并开出订单。
         equipment.get(0).setHourlyPriceCents(12_000L);
         equipment.get(2).setHourlyPriceCents(8_000L);
 
         ZoneId zone = ZoneId.systemDefault();
         LocalDate today = LocalDate.now(zone);
-        // Slots on the hour or half hour in the local time zone, spread over the next days.
+        // 时段按本地时区落在整点或半点，分布在接下来几天。
         Instant res1Start = today.plusDays(1).atTime(9, 0).atZone(zone).toInstant();
         Instant res1End = res1Start.plus(3, ChronoUnit.HOURS);
         Instant res2Start = today.plusDays(1).atTime(10, 30).atZone(zone).toInstant();
@@ -110,9 +109,8 @@ public class DemoDataInitializer implements ApplicationRunner {
         completed.complete();
         reservationRepository.saveAll(List.of(pending, approved, teacherReservation, completed));
 
-        // These three seeds represent equipment already taken offline for repair, so
-        // each work order must hold that state — otherwise EquipmentStatusService.sync
-        // brings the equipment back to AVAILABLE on the next scheduled scan.
+        // 这三台种子设备代表已经下线维修的设备，所以每张工单都必须保持这个状态，
+        // 否则 EquipmentStatusService.sync 会在下一次定时扫描时把设备改回 AVAILABLE。
         equipment.get(2).markMaintenance();
         FaultWorkOrder submitted = new FaultWorkOrder(equipment.get(2), student.getId(), student.getDisplayName(),
                 "样品台回零异常", "启动自检时样品台在 2θ 位置停顿并提示限位错误，已重新上电一次。", WorkOrderPriority.URGENT);

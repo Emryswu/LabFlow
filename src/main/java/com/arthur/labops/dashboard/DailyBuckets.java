@@ -9,20 +9,18 @@ import java.util.Collection;
 import java.util.List;
 
 /**
- * Turns raw timestamps into one count per calendar day.
+ * 把原始时间戳折算成每个自然日一个计数。
  *
- * <p>The day boundary is the server's local midnight, not UTC midnight. Doing
- * this in Java instead of {@code GROUP BY DATE(created_at)} keeps H2 and MySQL
- * on the same answer: both would cut days in the session time zone, which is
- * UTC for the stored instants and would shift every evening reservation in
- * China onto the next day.
+ * <p>日期分界是服务器本地的午夜，不是 UTC 午夜。在 Java 里算而不用
+ * {@code GROUP BY DATE(created_at)}，是为了让 H2 和 MySQL 结果一致：两者都会按
+ * 会话时区切日，而存储的时间点用的是 UTC，国内晚上的预约会全被挪到第二天。
  */
 final class DailyBuckets {
 
     private DailyBuckets() {
     }
 
-    /** Days run from {@code firstDay} for {@code days} days; anything outside is ignored. */
+    /** 从 {@code firstDay} 起算 {@code days} 天；范围外的时间戳忽略。 */
     static List<Long> count(Collection<Instant> timestamps, LocalDate firstDay, int days, ZoneId zone) {
         long[] counts = new long[days];
         for (Instant timestamp : timestamps) {

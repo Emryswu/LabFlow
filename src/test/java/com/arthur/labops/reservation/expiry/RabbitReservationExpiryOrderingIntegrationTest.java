@@ -26,25 +26,23 @@ import com.arthur.labops.user.PlatformUser;
 import com.arthur.labops.user.PlatformUserRepository;
 
 /**
- * End-to-end proof against a real RabbitMQ broker (typically the docker-compose
- * {@code labflow-rabbitmq} already used for production verification).
+ * 针对真实 RabbitMQ broker 的端到端证明（通常就是生产验证已经在用的 docker-compose
+ * {@code labflow-rabbitmq}）。
  *
- * <p>Schedule a long delay first, then a short delay; the short reservation must be
- * expired by the Rabbit path while the long one is still PENDING. Under the old
- * shared-FIFO + per-message TTL design the short message would be blocked.
+ * <p>先调度一个长延迟，再调度一个短延迟；短的那个预约必须经由 Rabbit 路径过期，而长的
+ * 那个仍是 PENDING。在旧的共享 FIFO + 按消息 TTL 设计下，短消息会被挡住。
  *
- * <p>Skipped automatically when {@code 127.0.0.1:5672} is unreachable so pure offline
- * {@code mvn test} stays green.
+ * <p>{@code 127.0.0.1:5672} 连不上时自动跳过，这样纯离线的 {@code mvn test} 保持绿色。
  */
 @SpringBootTest(properties = {
         "labops.reservation-expiry.mode=rabbit",
         "labops.reservation-lock.mode=local",
-        // Compensation must not steal the short-expiry race during this test.
+        // 测试期间补偿不能抢走短过期的这场竞争。
         "labops.reservation-expiry.scan-interval=3600000",
         "labops.reservation-approval-timeout=1h",
         "spring.rabbitmq.listener.simple.auto-startup=true",
         "spring.rabbitmq.listener.direct.auto-startup=true",
-        // Isolated topology so a running production backend cannot steal test messages.
+        // 独立的拓扑，这样正在运行的生产后端不会抢走测试消息。
         "labops.reservation-expiry.rabbit.expiry-exchange=labops.reservation.expiry.exchange.test",
         "labops.reservation-expiry.rabbit.expiry-queue=labops.reservation.expiry.queue.test",
         "labops.reservation-expiry.rabbit.expiry-routing-key=reservation.expire.test",
@@ -88,17 +86,17 @@ class RabbitReservationExpiryOrderingIntegrationTest {
         PlatformUser student = userRepository.findByUsername("student").orElseThrow();
 
         Instant now = Instant.now();
-        // DB expiresAt slightly earlier than broker fire time so expireIfPending accepts broker TTL jitter.
+        // 数据库 expiresAt 比 broker 触发时间略早，这样 expireIfPending 能容忍 broker TTL 的抖动。
         Instant longExpiresAt = now.plusSeconds(20);
         Instant shortExpiresAt = now.plusSeconds(1);
         Instant longScheduleAt = now.plusSeconds(25);
         Instant shortScheduleAt = now.plusSeconds(2);
 
-        // DB expiresAt must match scheduled fire time (expireIfPending checks expiresAt <= now).
+        // 数据库 expiresAt 必须和调度的触发时间一致（expireIfPending 检查 expiresAt <= now）。
         Reservation longPending = createPending(student, "LONG", longExpiresAt);
         Reservation shortPending = createPending(student, "SHORT", shortExpiresAt);
 
-        // Long first — under the old shared FIFO design this would block the short message.
+        // 先放长的：在旧的共享 FIFO 设计下，它会挡住短消息。
         scheduler.schedule(longPending.getId(), longScheduleAt);
         scheduler.schedule(shortPending.getId(), shortScheduleAt);
 

@@ -61,7 +61,7 @@ class DashboardRoleStatsIntegrationTest {
                 "总览统计设备", "综合仪器", "实验楼 S101"));
         Instant base = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
 
-        // 13 PENDING + 1 APPROVED + 1 AWAITING_PAYMENT + 1 PAID + 1 REFUNDING + 1 CANCELLED
+        // 13 个 PENDING + 1 个 APPROVED + 1 个 AWAITING_PAYMENT + 1 个 PAID + 1 个 REFUNDING + 1 个 CANCELLED
         for (int i = 0; i < 13; i++) {
             reservationRepository.save(new Reservation(
                     equipment, student.getId(), student.getDisplayName(), "待批-" + i,
@@ -98,7 +98,7 @@ class DashboardRoleStatsIntegrationTest {
         cancelled.cancel();
         reservationRepository.saveAndFlush(cancelled);
 
-        // 14 SUBMITTED (URGENT) + 13 ASSIGNED to tech (HIGH) + 1 SUBMITTED discrepancy (excluded for tech)
+        // 14 个 SUBMITTED（URGENT）+ 13 个 ASSIGNED 给技术员（HIGH）+ 1 个 SUBMITTED 差错工单（技术员不统计）
         for (int i = 0; i < 14; i++) {
             workOrderRepository.save(new FaultWorkOrder(
                     equipment, student.getId(), student.getDisplayName(),
@@ -127,7 +127,7 @@ class DashboardRoleStatsIntegrationTest {
         paymentOrderRepository.saveAndFlush(new PaymentOrder(
                 PaymentService.orderNoFor(paid.getId()), paid.getId(), equipment.getId(), student.getId(), 1000));
 
-        // 13 PENDING, 16 ACTIVE (13 PENDING + 1 APPROVED + 1 AWAITING_PAYMENT + 1 PAID), 14 FAULT created by student
+        // 13 个 PENDING，16 个 ACTIVE（13 PENDING + 1 APPROVED + 1 AWAITING_PAYMENT + 1 PAID），学生报的 14 个 FAULT
         mockMvc.perform(get("/api/dashboard/stats")
                         .header(HttpHeaders.AUTHORIZATION, studentToken))
                 .andExpect(status().isOk())
@@ -135,7 +135,7 @@ class DashboardRoleStatsIntegrationTest {
                 .andExpect(jsonPath("$.myReservationsActive").value(16))
                 .andExpect(jsonPath("$.myWorkOrdersTotal").value(14));
 
-        // 14 SUBMITTED FAULT claimable, 13 ASSIGNED/IN_PROGRESS for tech, 27 URGENT/HIGH FAULT visible to tech
+        // 14 个可认领的 SUBMITTED FAULT，13 个技术员名下的 ASSIGNED/IN_PROGRESS，技术员可见 27 个 URGENT/HIGH FAULT
         mockMvc.perform(get("/api/dashboard/stats")
                         .header(HttpHeaders.AUTHORIZATION, techToken))
                 .andExpect(status().isOk())

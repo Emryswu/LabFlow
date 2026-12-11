@@ -99,7 +99,7 @@ class ReservationPaymentCompensationIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("RESERVATION_QUOTA_EXCEEDED"));
 
-        // Move the persisted deadline instead of sleeping; no timer was delivered.
+        // 直接改库里的截止时间而不是 sleep；没有投递任何定时器。
         jdbc.update("update equipment_reservations set payment_deadline = ? where id = ?",
                 Instant.now().minusSeconds(1), reservationId);
         compensationJob.expireOverduePendingReservations();
@@ -133,7 +133,7 @@ class ReservationPaymentCompensationIntegrationTest {
         Reservation paid = reservation("paid");
         paid.markPaid();
         paid = reservationRepository.saveAndFlush(paid);
-        // Even legacy data with a stale payment deadline must keep its paid status.
+        // 即使是付款截止时间已过期的旧数据，也必须保持已付款状态。
         jdbc.update("update equipment_reservations set payment_deadline = ? where id = ?",
                 Instant.now().minusSeconds(1), paid.getId());
         Reservation pending = reservationRepository.saveAndFlush(reservation("pending"));

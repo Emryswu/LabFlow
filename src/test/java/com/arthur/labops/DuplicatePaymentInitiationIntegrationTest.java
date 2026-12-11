@@ -22,18 +22,14 @@ import com.arthur.labops.payment.reconcile.ReconciliationService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Duplicate <em>initiation</em>, which is a different problem from a duplicate
- * callback and is not covered by callback idempotency.
+ * 重复<em>发起</em>付款，这和重复回调是两回事，回调幂等管不到它。
  *
- * <p>Between asking the channel to charge and the callback coming back, the order
- * is still AWAITING_PAYMENT. A second request in that window creates a second
- * <strong>real</strong> channel transaction, with its own transaction id — so the
- * idempotency key on the inbound side never even gets a chance to match.
+ * <p>从让渠道扣款到回调返回之间，订单仍是 AWAITING_PAYMENT。这期间的第二次请求会
+ * 产生第二笔<strong>真实的</strong>渠道交易，带着自己的交易 id，所以入站那一侧的幂等
+ * key 根本没有机会匹配上。
  *
- * <p>The nastiest part is that reconciliation cannot save us here: the channel
- * collected twice and the ledger recorded twice, so both sides net to the same
- * (wrong) figure and the books look perfect. The only defence is a stable
- * idempotency key on the <em>outbound</em> request.
+ * <p>最麻烦的是对账在这里救不了我们：渠道收了两次，流水也记了两次，两边算出来的净额
+ * 一样（都是错的），账看起来完美无缺。唯一的防线是<em>出站</em>请求上稳定的幂等 key。
  */
 @SpringBootTest(properties = {
         "labops.payment.channel.callback-mode=MANUAL",
@@ -88,13 +84,13 @@ class DuplicatePaymentInitiationIntegrationTest {
         scenario.approve(reservationId);
         String orderNo = PaymentService.orderNoFor(reservationId);
 
-        // The user taps pay, sees nothing happen (the callback has not returned
-        // yet), and taps again. The order is still AWAITING_PAYMENT both times.
+        // 用户点了付款，看起来没反应（回调还没回来），又点了一次。两次时订单都还是
+        // AWAITING_PAYMENT。
         assertThat(scenario.payViaApi(orderNo, "student", "student123")).isEqualTo(200);
         scenario.payViaApi(orderNo, "student", "student123");
 
-        // One intent, so one outbound request. Decided synchronously by the unique
-        // index on the idempotency key, before anything reaches the channel.
+        // 一个意图，所以只有一条出站请求。由幂等 key 上的唯一索引同步裁决，在任何东西到达
+        // 渠道之前。
         assertThat(requestRepository.findByOrderNoOrderByIdAsc(orderNo))
                 .as("a second tap must not owe a second payment")
                 .hasSize(1);
@@ -113,8 +109,7 @@ class DuplicatePaymentInitiationIntegrationTest {
                 .as("the user must be charged the order amount, not twice it")
                 .isEqualTo(EXPECTED_AMOUNT_CENTS);
 
-        // Reconciliation is deliberately checked last: it reports "balanced" either
-        // way, which is exactly why it cannot be the defence against this bug.
+        // 对账故意放在最后检查：不管怎样它都会报“平”，这正是它不能作为这个 bug 防线的原因。
         LocalDate settlementDate = LocalDate.now(ZoneOffset.UTC);
         channel.writeDailyBill(settlementDate);
         ReconciliationReport report = reconciliationService.reconcile(settlementDate);

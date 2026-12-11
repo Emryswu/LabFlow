@@ -29,30 +29,24 @@ import com.arthur.labops.payment.channel.ChannelEntryType;
 import com.arthur.labops.payment.channel.SimulatedPaymentChannel;
 
 /**
- * Compares the channel's T+1 settlement file against the local ledger, order by
- * order, and turns every disagreement into a ticket.
+ * 逐个订单比对渠道的 T+1 结算文件和本地流水，把每处不一致变成工单。
  *
- * <p>Two decisions carry this whole class.
+ * <p>整个类建立在两个决定上。
  *
- * <p><strong>What gets compared.</strong> The local side is the sum of the rows
- * the ledger actually recorded, not what the order was expected to collect.
- * Those two agree only while nothing has gone wrong and nothing has been
- * refunded — which is to say, exactly when reconciliation has nothing to do.
- * Comparing the expectation flags every legitimate refund, and stays silent on
- * the case that matters most: a payment the channel settled and the local side
- * never recorded, where the expectation and the channel agree precisely because
- * the ledger is the thing that is missing.
+ * <p><strong>比什么。</strong>本地一侧是流水实际记下的各行之和，而不是订单预期应收的
+ * 金额。只有在什么都没出错、也没有任何退款时两者才一致，也就是说，恰好是对账无事
+ * 可做的时候。拿预期金额去比，会把每一笔正常退款都标出来，却对最要紧的情况一声
+ * 不吭：渠道结算了、本地却没记下的付款，此时预期和渠道一致，恰恰因为缺的是流水本身。
  *
- * <p><strong>Which orders get compared.</strong> The union of both sides. Walking
- * only the local rows cannot see a channel-only entry, and walking only the bill
- * cannot see money we recorded that the channel never settled.
+ * <p><strong>比哪些订单。</strong>两边的并集。只遍历本地记录，看不到只在渠道那边的
+ * 条目；只遍历账单，看不到我们记了而渠道从没结算的钱。
  */
 @Service
 public class ReconciliationService {
 
     private static final Logger log = LoggerFactory.getLogger(ReconciliationService.class);
 
-    /** Keeps each {@code in (...)} list well below what any database caps a statement at. */
+    /** 让每个 {@code in (...)} 列表远低于任何数据库对单条语句的上限。 */
     static final int ORDER_LOOKUP_BATCH_SIZE = 500;
 
     private static final Set<PaymentOrderStatus> UNSETTLED_STATUSES =
@@ -74,8 +68,8 @@ public class ReconciliationService {
     }
 
     /**
-     * Not transactional as a whole: each ticket gets its own transaction so one
-     * unmappable order cannot roll back the findings already recorded.
+     * 整体不加事务：每张工单各有自己的事务，这样一个无法对应的订单不会把已经记录的
+     * 发现一起回滚。
      */
     public ReconciliationReport reconcile(LocalDate settlementDate) {
         Map<String, Long> channelNetByOrder = readChannelBill(settlementDate);
@@ -106,11 +100,9 @@ public class ReconciliationService {
                     tickets++;
                 }
             } catch (DataIntegrityViolationException duplicate) {
-                // The unique index on discrepancy_key rejected a second ticket for
-                // the same finding. Reconciliation is meant to be re-runnable, so a
-                // concurrent or repeated run losing this race is the normal path.
-                // Caught out here rather than inside the ticket transaction: a
-                // transaction marked rollback-only cannot be talked out of it.
+                // discrepancy_key 上的唯一索引拒绝了同一问题的第二张工单。对账本来就要能重跑，
+                // 所以并发或重复运行在这里落败是正常路径。之所以在外面而不是在工单事务里捕获，
+                // 是因为被标记为 rollback-only 的事务没法在内部挽回。
                 log.debug("Discrepancy ticket already recorded key={}", discrepancy.key());
             }
         }
@@ -120,10 +112,9 @@ public class ReconciliationService {
     }
 
     /**
-     * Only an order whose two sides agree on a positive amount needs its own row
-     * read, to check its status. Those rows are fetched in a few {@code in (...)}
-     * queries up front, so a day with thousands of orders costs a handful of
-     * statements instead of one per order.
+     * 只有两边在一个正数金额上一致的订单，才需要读它自己那一行来检查状态。这些行
+     * 提前用几条 {@code in (...)} 查询取出，所以一天有几千个订单也只需要几条语句，
+     * 而不是每个订单一条。
      */
     private Map<String, PaymentOrder> loadOrdersWhoseAmountsAgree(Set<String> orderNos,
                                                                   Map<String, Long> channelNetByOrder,
@@ -164,9 +155,8 @@ public class ReconciliationService {
                     settlementDate, orderNo, type, channelNet, localNet, detail);
         }
 
-        // Amounts agree, so the money itself is fine. The order's own state can
-        // still contradict them: a ledger row written while the fold-up onto the
-        // order failed leaves an order insisting it was never paid.
+        // 金额一致，说明钱本身没问题。但订单自己的状态仍可能和金额矛盾：流水行写成功了、
+        // 汇总到订单上却失败了，就会留下一个坚称自己从没付过款的订单。
         if (order != null && channelNet > 0L && UNSETTLED_STATUSES.contains(order.getStatus())) {
             return new ReconciliationDiscrepancy(
                     settlementDate, orderNo, DiscrepancyType.STATUS_MISMATCH, channelNet, localNet,
@@ -189,9 +179,8 @@ public class ReconciliationService {
     }
 
     /**
-     * Local rows are bucketed by when the channel says the money moved, not by
-     * when we wrote them down — otherwise a callback that lands after midnight
-     * falls into a different day than the bill line it is supposed to match.
+     * 本地记录按渠道所说的资金变动时间分桶，而不是按我们写入的时间，否则午夜之后
+     * 才到的回调会落到和它要匹配的账单行不同的那一天。
      */
     private Map<String, Long> readLocalLedger(LocalDate settlementDate) {
         Instant from = settlementDate.atStartOfDay(ZoneOffset.UTC).toInstant();

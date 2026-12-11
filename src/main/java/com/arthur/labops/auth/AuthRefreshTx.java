@@ -13,14 +13,13 @@ import com.arthur.labops.user.CurrentUserResponse;
 import com.arthur.labops.user.PlatformUser;
 
 /**
- * Refresh/logout and login-session token-state transactions live here.
- * {@code AuthService.login} stays outside any transaction during password
- * verification so slow BCrypt hashing never pins a DB connection; only issuing
- * the session runs inside {@link #issueLoginSession}. Lock order is family row
- * then the presented token row; sibling revocation uses a bulk UPDATE while
- * holding the family lock. Refresh/logout callers must map
- * {@link RefreshOutcome} to HTTP only after this bean returns so reuse/disable
- * writes are already committed.
+ * 刷新、登出和登录会话的令牌状态事务都放在这里。
+ * {@code AuthService.login} 校验密码时不在任何事务里，避免慢吞吞的 BCrypt
+ * 哈希一直占着数据库连接；只有签发会话这一步在 {@link #issueLoginSession} 的事务里跑。
+ * 加锁顺序是先 family 行、再请求带来的那一行令牌；吊销同一 family 的其他令牌
+ * 时持有 family 锁并用一条批量 UPDATE 完成。刷新和登出的调用方必须等这个 bean
+ * 返回后才把 {@link RefreshOutcome} 映射成 HTTP 响应，这样重用检测和禁用的
+ * 写入已经提交。
  */
 @Service
 public class AuthRefreshTx {

@@ -41,9 +41,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * InnoDB proof for refresh-token family reuse. Default CI is H2; this class
- * starts MySQL 8.4 via Testcontainers when Docker is available and is required
- * to actually run on GitHub Actions (not skipped).
+ * 刷新令牌 family 重用的 InnoDB 证明。默认 CI 用 H2；这个类在有 Docker 时通过
+ * Testcontainers 启动 MySQL 8.4，并且要求在 GitHub Actions 上真正执行（不能被跳过）。
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {

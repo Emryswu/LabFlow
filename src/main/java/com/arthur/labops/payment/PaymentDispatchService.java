@@ -9,7 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.arthur.labops.payment.channel.SimulatedPaymentChannel;
 import com.arthur.labops.payment.reconcile.PaymentDiscrepancyTicketService;
 
-/** Everything the platform sends to the channel goes through here. */
+/** 平台发给渠道的所有请求都从这里走。 */
 @Service
 public class PaymentDispatchService {
 
@@ -73,17 +73,15 @@ public class PaymentDispatchService {
     }
 
     /**
-     * Records an intent once. Asking again for an existing unsettled intent nudges
-     * it immediately instead of waiting for the scheduled retry scan.
+     * 一个意图只记录一次。对已存在且未结清的意图再次请求时，会立即催它发送一次，
+     * 而不是等定时重试扫描。
      *
-     * <p>The order row is locked first and serves as the mutex for creating intents
-     * on that order. Locking the request row instead is not an option when the row
-     * may not exist yet: {@code FOR UPDATE} on a missing row takes a gap lock, and
-     * two concurrent creations would then deadlock on insert. The unique index on
-     * {@code idempotency_key} remains the last line of defence.
+     * <p>先锁订单行，用它作为该订单创建意图的互斥锁。不能改成锁请求行，因为那一行
+     * 可能还不存在：对不存在的行做 {@code FOR UPDATE} 会加间隙锁，两个并发创建
+     * 在插入时就会死锁。{@code idempotency_key} 上的唯一索引是最后一道防线。
      *
-     * <p>Lock order is payment_order then payment_request, matching the callback
-     * path. Nothing here may go back and take an equipment or reservation lock.
+     * <p>加锁顺序是先 payment_order 再 payment_request，和回调路径一致。这里不能
+     * 回头再去拿设备或预约的锁。
      */
     @Transactional
     public boolean enqueue(String orderNo, PaymentTransactionType type, long amountCents, String idempotencyKey) {
@@ -103,15 +101,12 @@ public class PaymentDispatchService {
     }
 
     /**
-     * Attempts one send. Two callers may race safely because they present the same
-     * channel key. The completion write is also keyed to that exact attempt, so an
-     * immediate callback that advances the request cannot be overwritten when the
-     * older channel call returns.
+     * 尝试发送一次。两个调用方可以安全地并发，因为它们带的是同一个渠道 key。
+     * 完成写入也绑定在这一次具体的尝试上，所以如果有立即到达的回调先推进了请求，
+     * 较早的渠道调用返回时也覆盖不了它。
      *
-     * <p>Deliberately not transactional, and the channel call deliberately holds no
-     * row lock: a synchronous callback arrives on another thread and needs the same
-     * row, so holding it here would make the call wait on itself. The completion
-     * write takes the lock afterwards, in its own short transaction.
+     * <p>故意不加事务，渠道调用期间也故意不持有行锁：同步回调会在另一个线程上到达，
+     * 并且需要同一行，在这里持锁会让调用等自己。完成写入之后在自己的短事务里加锁。
      */
     public void attempt(String idempotencyKey) {
         PaymentRequest request = requestRepository.findByIdempotencyKey(idempotencyKey).orElse(null);

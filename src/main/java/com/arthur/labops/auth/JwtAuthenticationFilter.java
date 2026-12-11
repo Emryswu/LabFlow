@@ -57,7 +57,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     }
                 }
             } catch (JwtException | IllegalArgumentException ignored) {
-                // Invalid/expired token: leave context empty; security chain will return 401.
+                // 令牌无效或过期：上下文留空，由安全过滤链返回 401。
                 SecurityContextHolder.clearContext();
             }
         }

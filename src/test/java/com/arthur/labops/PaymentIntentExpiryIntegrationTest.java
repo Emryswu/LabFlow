@@ -26,20 +26,16 @@ import com.arthur.labops.reservation.ReservationStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * An outbound intent can stop being true while it waits to be retried.
+ * 出站意图在等待重试期间可能不再成立。
  *
- * <p>Retry made the outbound side reliable. Reliable is not the same as correct:
- * a payment request whose reservation has since expired must not be sent, and a
- * retry loop that only asks "did the channel accept this yet?" will happily
- * charge for a slot the platform has already given to somebody else.
+ * <p>重试让出站这一侧变得可靠。可靠不等于正确：一条预约已经过期的付款请求不能再发出去，
+ * 只问“渠道接受了没有”的重试循环，会高高兴兴地为平台已经让给别人的时段扣款。
  *
- * <p>The compensating refund does eventually return the money, but that is a
- * repair, not an excuse — the platform should not be taking money it knows it
- * will have to give straight back.
+ * <p>补偿退款最终确实会把钱退回去，但那是补救，不是借口：平台不应该收一笔明知
+ * 马上就要退回的钱。
  *
- * <p>Same shape as the reservation deadlines: drop the intent when it settles,
- * <em>and</em> guard on the firing path, because the drop is cleanup and the
- * guard is what makes a late attempt safe.
+ * <p>做法和预约截止一样：意图有结论时撤掉它，<em>并且</em>在触发路径上做校验，
+ * 因为撤掉只是清理，让迟到的尝试安全的是校验。
  */
 @SpringBootTest(properties = {
         "labops.payment.window=500ms",
@@ -86,18 +82,17 @@ class PaymentIntentExpiryIntegrationTest {
         scenario.approve(reservationId);
         String orderNo = PaymentService.orderNoFor(reservationId);
 
-        // Keep the channel down for the entire payment window. The queued
-        // dispatch and retry scan may both see the same pending intent before
-        // either records its failure.
+        // 在整个付款窗口内让渠道保持不可用。排队的发送和重试扫描都可能在任何一方记下失败
+        // 之前看到同一个待发送的意图。
         channel.failNextOutbound(Integer.MAX_VALUE);
         assertThat(scenario.payViaApi(orderNo, "student", "student123")).isEqualTo(200);
 
-        // While it waits, the payment window elapses and the slot goes back.
+        // 等待期间，付款窗口过去，时段被归还。
         awaitReservation(reservationId, ReservationStatus.EXPIRED);
         assertThat(orderRepository.findByOrderNo(orderNo).orElseThrow().getStatus())
                 .isEqualTo(PaymentOrderStatus.CLOSED);
 
-        // Recover the channel now: a stray retry must no longer be able to charge.
+        // 现在让渠道恢复：零星的重试应该已经没法扣款了。
         channel.failNextOutbound(0);
 
         String payKey = PaymentIdempotency.payment(orderNo);
@@ -106,7 +101,7 @@ class PaymentIntentExpiryIntegrationTest {
                         .filter(request -> request.getStatus() == PaymentRequestStatus.OBSOLETE)
                         .isPresent());
 
-        // Well past the retry backoff. Nothing must have been charged.
+        // 远远超过重试退避时间。不应该有任何扣款。
         TimeUnit.SECONDS.sleep(8);
 
         assertThat(channel.ledger())

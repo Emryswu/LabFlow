@@ -56,13 +56,11 @@ public class AuthService {
             throw BusinessException.unauthorized("AUTHENTICATION_FAILED", "登录失败");
         }
 
-        // No enabled check here: DatabaseUserDetailsService maps enabled onto
-        // UserDetails, so Spring Security's pre-authentication checks reject a
-        // disabled account with DisabledException *before* the password is even
-        // compared — it lands in the AuthenticationException catch above. Callers
-        // therefore see AUTHENTICATION_FAILED for both a disabled account and a
-        // wrong password, which is the behaviour we want: it does not reveal that
-        // the account exists and the supplied password was correct.
+        // 这里不检查 enabled：DatabaseUserDetailsService 已把 enabled 映射到
+        // UserDetails 上，Spring Security 的认证前检查会在比对密码*之前*就用
+        // DisabledException 拒绝被禁用的账号，落进上面的 AuthenticationException 分支。
+        // 所以账号被禁用和密码错误，调用方看到的都是 AUTHENTICATION_FAILED，这正是
+        // 我们要的：不暴露“账号存在且密码正确”这件事。
         PlatformUser user = userRepository.findByUsername(username)
                 .orElseThrow(() -> BusinessException.unauthorized("INVALID_CREDENTIALS", "用户名或密码错误"));
         loginAttemptThrottle.recordSuccess(clientIp, username, attempt);

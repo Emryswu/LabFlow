@@ -34,13 +34,11 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * The payment window, end to end.
+ * 付款窗口的端到端测试。
  *
- * <p>An approved-but-unpaid reservation holds the calendar slot — otherwise
- * someone else books it out from under a user who is mid-payment. That is also
- * why the window is short and why timing out has to give the slot back: an
- * abandoned checkout must not sit on the equipment until the reservation's own
- * end time.
+ * <p>已批准但未付款的预约占着日程时段，否则别人会在用户付款到一半时把时段抢走。
+ * 这也是窗口要短、超时必须归还时段的原因：放弃了的结账不能一直占着设备，直到
+ * 预约本身的结束时间。
  */
 @SpringBootTest(properties = {
         "labops.payment.window=500ms",
@@ -85,7 +83,7 @@ class ReservationPaymentWindowIntegrationTest {
         Long first = createReservation(equipmentId, start, end);
         Long second = createReservation(equipmentId, start, end);
 
-        // Overlapping PENDING requests coexist; approval is what commits the slot.
+        // 重叠的 PENDING 申请可以共存；真正锁定时段的是审批。
         mockMvc.perform(decision(first))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));
@@ -109,7 +107,7 @@ class ReservationPaymentWindowIntegrationTest {
                 .as("timing out closes the order, it does not leave it collectable")
                 .isEqualTo(PaymentOrderStatus.CLOSED);
 
-        // The slot is free again, so the runner-up can now be approved.
+        // 时段又空出来了，所以排第二的申请现在可以被批准。
         mockMvc.perform(decision(second))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("AWAITING_PAYMENT"));
@@ -128,8 +126,8 @@ class ReservationPaymentWindowIntegrationTest {
         assertThat(reservationRepository.findById(reservationId).orElseThrow().getStatus())
                 .isEqualTo(ReservationStatus.PAID);
 
-        // The window has now elapsed, but the deadline finds a PAID reservation and
-        // must leave it alone — the state guard, not the timer, is what decides.
+        // 窗口现在已经过了，但截止处理看到的是 PAID 预约，必须放过它：做决定的是状态校验，
+        // 不是定时器。
         TimeUnit.MILLISECONDS.sleep(900);
         assertThat(reservationRepository.findById(reservationId).orElseThrow().getStatus())
                 .isEqualTo(ReservationStatus.PAID);
@@ -150,8 +148,7 @@ class ReservationPaymentWindowIntegrationTest {
                 .as("cancelling paid money does not close the reservation until the refund lands")
                 .isEqualTo(ReservationStatus.REFUNDING);
 
-        // The refund request leaves on a pool thread after commit, so wait for it to
-        // reach the channel before draining the callback it queues.
+        // 退款请求在提交后由线程池线程发出，所以要等它到达渠道，再处理它排队的回调。
         Await.until("the refund to reach the channel", () -> channel.ledger().stream()
                 .anyMatch(entry -> entry.orderNo().equals(orderNo)
                         && entry.type() == com.arthur.labops.payment.channel.ChannelEntryType.REFUND));

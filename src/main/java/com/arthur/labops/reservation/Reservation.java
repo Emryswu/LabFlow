@@ -55,16 +55,16 @@ public class Reservation {
     private Instant expiresAt;
 
     /**
-     * Deadline for the short payment window. Only set while the reservation is
-     * AWAITING_PAYMENT; cleared once the money question is settled either way.
+     * 短付款窗口的截止时间。只在预约处于 AWAITING_PAYMENT 时设置；付款这件事无论
+     * 结果如何一旦有定论就清空。
      */
     @Column(name = "payment_deadline")
     private Instant paymentDeadline;
 
     /**
-     * Second-line lost-update detection. PESSIMISTIC_WRITE on state changes remains
-     * the primary correctness guarantee; {@code @Version} makes concurrent writers
-     * fail on any database, including H2 where {@code FOR UPDATE} does not serialize.
+     * 第二道防线，检测丢失更新。状态变更时的 PESSIMISTIC_WRITE 仍是主要的正确性保证；
+     * {@code @Version} 让并发写入方在任何数据库上都会失败，包括 {@code FOR UPDATE}
+     * 不会串行化的 H2。
      */
     @Version
     private long version;
@@ -99,9 +99,8 @@ public class Reservation {
     public long getVersion() { return version; }
 
     /**
-     * Half-open overlap with {@code [start, end)}: back-to-back slots do not clash.
-     * Same rule as {@link ReservationRepository#findConflictsForUpdate}, which is
-     * what approval actually enforces.
+     * 与 {@code [start, end)} 的半开区间重叠判断：首尾相接的时段不算冲突。规则和
+     * {@link ReservationRepository#findConflictsForUpdate} 一样，审批时真正执行的就是那个。
      */
     public boolean overlaps(Instant start, Instant end) {
         return startTime.isBefore(end) && endTime.isAfter(start);
@@ -111,7 +110,7 @@ public class Reservation {
         status = ReservationStatus.APPROVED;
     }
 
-    /** Approved, but the equipment costs money: hold the slot until {@code deadline}. */
+    /** 已批准，但设备收费：时段保留到 {@code deadline}。 */
     public void awaitPayment(Instant deadline) {
         status = ReservationStatus.AWAITING_PAYMENT;
         paymentDeadline = deadline;
@@ -123,9 +122,8 @@ public class Reservation {
     }
 
     /**
-     * Cancelled after payment. The slot is released immediately — a refund in
-     * flight is no reason to keep the equipment blocked — but the reservation
-     * stays open until the refund callback confirms it.
+     * 付款后取消。时段立即释放（退款在途不是继续占着设备的理由），但预约保持打开，
+     * 直到退款回调确认。
      */
     public void beginRefund() {
         status = ReservationStatus.REFUNDING;
@@ -133,16 +131,15 @@ public class Reservation {
     }
 
     /**
-     * Close an explicitly cancelled reservation whose order is already fully refunded.
+     * 关闭一个主动取消、且订单已全额退款的预约。
      */
     public void completeRefund() {
         status = ReservationStatus.CANCELLED;
     }
 
     /**
-     * Full refund callback: release an unstarted PAID slot, or close REFUNDING at
-     * any time. The caller holds the row lock and confirms the order is fully
-     * refunded; {@code now} is callback processing time, not the channel timestamp.
+     * 全额退款回调：释放尚未开始的 PAID 时段，或者随时关闭 REFUNDING。调用方持有行锁，
+     * 并确认订单已全额退款；{@code now} 是回调处理时间，不是渠道时间戳。
      */
     public boolean cancelOnFullRefundIfNotStarted(Instant now) {
         if (status == ReservationStatus.REFUNDING
@@ -154,10 +151,8 @@ public class Reservation {
     }
 
     /**
-     * Closes an unpaid reservation whose payment window elapsed and returns the
-     * slot. Same shape as {@link #expireIfPending(Instant)}: the caller holds the
-     * row lock, and the guard re-checks state so a late timer cannot undo a
-     * payment that landed first.
+     * 关闭付款窗口已过、仍未付款的预约，并归还时段。做法和 {@link #expireIfPending(Instant)}
+     * 一样：调用方持有行锁，这里再检查一次状态，这样迟到的定时器不会撤销已经先到的付款。
      */
     public boolean closeIfPaymentWindowElapsed(Instant now) {
         if (status == ReservationStatus.AWAITING_PAYMENT
@@ -182,12 +177,10 @@ public class Reservation {
     }
 
     /**
-     * Closes a confirmed reservation whose slot is over. Without this, an APPROVED
-     * or PAID reservation nobody clicked "complete" on stays in the occupied and
-     * quota sets forever: it keeps counting against the requester's quota, and
-     * every conflict check and equipment-status scan keeps reading it. Same shape
-     * as {@link #expireIfPending(Instant)}: the caller holds the row lock, and the
-     * guard re-checks state so a late scan cannot undo a cancel or refund.
+     * 关闭时段已结束的已确认预约。没有这一步，没人点“完成”的 APPROVED 或 PAID 预约会
+     * 永远留在占用集合和配额集合里：一直占申请人的配额，每次冲突检查和设备状态扫描
+     * 都还会读到它。做法和 {@link #expireIfPending(Instant)} 一样：调用方持有行锁，
+     * 这里再检查一次状态，这样迟到的扫描不会撤销取消或退款。
      */
     public boolean completeIfEnded(Instant now) {
         if (isConfirmedAndEnded(now)) {
@@ -198,10 +191,8 @@ public class Reservation {
     }
 
     /**
-     * A confirmed slot whose end time has passed. It has been used, so it can no
-     * longer be cancelled or refunded, and the compensation scan completes it.
-     * Cancel and completion both ask this, so whether the scan has run yet never
-     * changes the answer a cancel gets.
+     * 结束时间已过的已确认时段。它已经被用过了，所以不能再取消或退款，由补偿扫描把它
+     * 完成。取消和完成都会问这个方法，所以扫描有没有跑过，永远不会改变取消得到的答复。
      */
     public boolean isConfirmedAndEnded(Instant now) {
         return ReservationStatuses.CONFIRMED.contains(status) && !endTime.isAfter(now);

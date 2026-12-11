@@ -20,8 +20,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Drives a priced reservation up to the point where money is expected, so the
- * payment tests can start from "an order is open" without repeating six calls.
+ * 把一个收费预约推进到等着收钱的那一步，这样支付测试可以直接从“订单已开出”开始，
+ * 不用每次重复六个调用。
  */
 final class PaymentScenario {
 
@@ -49,7 +49,7 @@ final class PaymentScenario {
         return Long.valueOf(String.valueOf(read(result).get("id")));
     }
 
-    /** Creates a reservation of {@code hours} starting an hour from now. */
+    /** 创建一个一小时后开始、时长 {@code hours} 小时的预约。 */
     Long createReservation(Long equipmentId, long hours) throws Exception {
         Instant start = Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
         MvcResult result = mockMvc.perform(post("/api/reservations")
@@ -65,7 +65,7 @@ final class PaymentScenario {
         return Long.valueOf(String.valueOf(read(result).get("id")));
     }
 
-    /** Approves as teacher. A priced reservation lands in AWAITING_PAYMENT, not APPROVED. */
+    /** 以老师身份批准。收费预约会进入 AWAITING_PAYMENT，而不是 APPROVED。 */
     Map<String, Object> approve(Long reservationId) throws Exception {
         MvcResult result = mockMvc.perform(patch("/api/reservations/" + reservationId + "/decision")
                         .header(HttpHeaders.AUTHORIZATION, bearer(mockMvc, objectMapper, "teacher", "teacher123"))
@@ -84,7 +84,7 @@ final class PaymentScenario {
         return read(result);
     }
 
-    /** Calls the pay endpoint as the given user and returns the HTTP status. */
+    /** 以指定用户调用付款接口，返回 HTTP 状态码。 */
     int payViaApi(String orderNo, String username, String password) throws Exception {
         return mockMvc.perform(post("/api/payments/orders/" + orderNo + "/pay")
                         .header(HttpHeaders.AUTHORIZATION, bearer(mockMvc, objectMapper, username, password)))

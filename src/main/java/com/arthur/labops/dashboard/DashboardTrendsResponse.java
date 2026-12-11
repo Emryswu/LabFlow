@@ -4,19 +4,17 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Daily counts for the last {@link DashboardService#TREND_DAYS} days, oldest
- * first; the last entry is today. Every series has one value per entry in
- * {@code days}. What each series covers depends on the caller's role, the same
- * way the list endpoints do (a student only sees their own reservations and
- * fault reports).
+ * 最近 {@link DashboardService#TREND_DAYS} 天的每日计数，从早到晚排列，最后一项是今天。
+ * 每个序列在 {@code days} 的每一项上都有一个值。各序列的统计范围和列表接口一样
+ * 取决于调用方角色（学生只看到自己的预约和故障报修）。
  *
- * @param reservationsCreated reservations submitted that day
- * @param reservationsScheduled reservations starting that day that are still on the calendar
- *                              ({@code ReservationStatuses.SCHEDULED})
- * @param workOrdersCreated work orders raised that day
- * @param workOrdersResolved work orders moved to RESOLVED that day
- * @param paymentDiscrepanciesCreated discrepancy tickets raised by reconciliation;
- *                                    {@code null} for everyone but admins
+ * @param reservationsCreated 当天提交的预约
+ * @param reservationsScheduled 当天开始、仍在日程上的预约
+ *                              （{@code ReservationStatuses.SCHEDULED}）
+ * @param workOrdersCreated 当天新建的工单
+ * @param workOrdersResolved 当天变为 RESOLVED 的工单
+ * @param paymentDiscrepanciesCreated 对账生成的差错工单；
+ *                                    除管理员外都为 {@code null}
  */
 public record DashboardTrendsResponse(
         List<LocalDate> days,

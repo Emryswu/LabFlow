@@ -31,8 +31,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * The list endpoint's {@code conflictsWith} is only useful if it agrees with what
- * approval enforces. Rows live in the test transaction and are rolled back.
+ * 列表接口的 {@code conflictsWith} 只有和审批实际执行的规则一致才有用。数据放在测试事务
+ * 里，会被回滚。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -82,12 +82,12 @@ class ReservationConflictHintIntegrationTest {
         assertThat(asTeacher.get(otherDevice.getId())).isEmpty();
         assertThat(asTeacher.get(held.getId())).as("only pending requests carry hints").isEmpty();
 
-        // A student learns the slot is taken, not by whom.
+        // 学生只知道时段被占了，不知道是谁占的。
         assertThat(conflicts(student).get(overlapping.getId())).singleElement()
                 .satisfies(clash -> assertThat(clash.get("requesterName")).isNull());
 
-        // And approval agrees with the hints. The rejected call goes last: it marks the
-        // shared test transaction rollback-only.
+        // 审批结果也和提示一致。被拒绝的那次调用放在最后：它会把共享的测试事务标为
+        // rollback-only。
         decide(teacher, backToBack.getId()).andExpect(status().isOk());
         decide(teacher, otherDevice.getId()).andExpect(status().isOk());
         decide(teacher, overlapping.getId())

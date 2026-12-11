@@ -48,10 +48,9 @@ import com.arthur.labops.reservation.ReservationPaymentTimeoutService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Real InnoDB schedules, not a repeated simultaneous-start lottery. The test-only
- * repository decorator pauses AFTER the real query, before service guards/mutations.
- * A root observer checks the waiter's exact connection in innodb_trx; no sleep is
- * used as evidence of blocking. Every wait is bounded and gates open in finally.
+ * 真实的 InnoDB 调度，而不是反复同时启动碰运气。仅用于测试的仓库装饰器在真实查询
+ * 之后、服务的校验和修改之前暂停。root 观察者在 innodb_trx 里检查等待者的具体连接；
+ * 不拿 sleep 作为阻塞的证据。每次等待都有上限，闸门在 finally 里打开。
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
@@ -111,7 +110,7 @@ class PaymentRequestMysqlConcurrencyTest {
         scenario.approve(reservationId);
         orderNo = PaymentService.orderNoFor(reservationId);
         key = PaymentIdempotency.payment(orderNo);
-        // No event: tests decide exactly when a physical channel attempt starts.
+        // 不发事件：由测试精确决定一次实际渠道尝试何时开始。
         requests.saveAndFlush(new PaymentRequest(orderNo, key, PaymentTransactionType.PAYMENT, 6000));
     }
 
@@ -126,7 +125,7 @@ class PaymentRequestMysqlConcurrencyTest {
     void unlockedNegativeControlDeterministicallyReproducesAttemptRollback() throws Exception {
         Gate oldRead = new Gate("findByIdempotencyKey", key, true);
         Future<Void> old = submit(oldRead, () -> inTransaction(() -> {
-            // Deliberately reproduce the pre-fix algorithm, not the fixed service.
+            // 故意复现修复前的算法，而不是修复后的服务。
             PaymentRequest stale = requests.findByIdempotencyKey(key).orElseThrow();
             assertThat(stale.matchesChannelKey(key)).isTrue();
             stale.markSent();
@@ -163,8 +162,7 @@ class PaymentRequestMysqlConcurrencyTest {
         done(first);
         assertThat(done(second)).isEqualTo(sent ? Boolean.FALSE : null);
         assertReopened();
-        // Verify recovery really sends #1 and records money, rather than merely
-        // leaving a row that looks eligible for the scanner.
+        // 验证恢复后确实发出了 #1 并记了钱，而不只是留下一行看起来能被扫描选中的记录。
         dispatch.attempt(key);
         assertThat(current().getChannelAttempt()).isEqualTo(1);
         assertThat(current().getStatus()).isEqualTo(PaymentRequestStatus.SENT);
@@ -184,7 +182,7 @@ class PaymentRequestMysqlConcurrencyTest {
             second = submit(rejection, () -> callbacks.handle(rejection(key)));
             assertLockWait(rejection, second);
         } finally {
-            // Never wait for the callback to commit while completion owns its row.
+            // 完成操作持有这一行时，绝不能去等回调提交。
             completion.release.countDown();
         }
         done(first);
@@ -233,7 +231,7 @@ class PaymentRequestMysqlConcurrencyTest {
     void concurrentFirstEnqueueCreatesOneIntent() throws Exception {
         requests.deleteById(current().getId());
         Gate creation = new Gate("findByIdempotencyKeyForUpdate", key, true);
-        // Gate sees an absent request while the first transaction owns the order.
+        // 第一个事务持有订单时，闸门看到的是一条不存在的请求。
         Future<Boolean> first = submit(creation, () -> dispatch.enqueue(orderNo, PaymentTransactionType.PAYMENT, 6000, key));
         Future<Boolean> second;
         Gate orderWait = new Gate("findByOrderNoForUpdate", orderNo, false);
@@ -354,7 +352,7 @@ class PaymentRequestMysqlConcurrencyTest {
 
     private void assertLockWait(Gate gate, Future<?> waiter) throws Exception {
         require(gate.entered, "waiter entered: " + gate.method);
-        // App credentials need not have PROCESS. Root is used ONLY by this observer.
+        // 应用凭据不需要 PROCESS 权限。root 只给这个观察者用。
         try (var connection = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword())) {
             await().alias("InnoDB LOCK WAIT for connection " + gate.connectionId + " / " + gate.method)
                     .pollInterval(Duration.ofMillis(25)).atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
@@ -419,8 +417,7 @@ class PaymentRequestMysqlConcurrencyTest {
                                     return result;
                                 });
                     }
-                    // Only automatic dispatch is disabled. Explicit attempt() and
-                    // synchronous channel callbacks still run the production path.
+                    // 只关掉了自动发送。显式调用 attempt() 和同步的渠道回调仍走生产路径。
                     if (bean instanceof PaymentRequestQueuedEventListener || bean instanceof PaymentRequestRetryJob) {
                         ProxyFactory factory = new ProxyFactory(bean);
                         factory.setProxyTargetClass(true);

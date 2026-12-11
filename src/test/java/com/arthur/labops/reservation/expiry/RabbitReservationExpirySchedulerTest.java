@@ -22,8 +22,8 @@ import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 /**
- * Verifies the O(1) time-bucketed delay ladder topology, idempotent queue declaration and recovery,
- * lazy-disarm no-op cancel, and backwards-compatible payload encoding.
+ * 验证 O(1) 时间桶延迟阶梯拓扑、幂等的队列声明与恢复、延迟撤销下的空操作取消，
+ * 以及向后兼容的消息编码。
  */
 class RabbitReservationExpirySchedulerTest {
 
@@ -48,8 +48,8 @@ class RabbitReservationExpirySchedulerTest {
 
     @Test
     void longThenShortDelayUseSeparateFixedBucketQueuesWithUniformTtl() {
-        Instant longExpiry = FIXED_NOW.plusSeconds(900); // 900s -> 900_000ms bucket
-        Instant shortExpiry = FIXED_NOW.plusSeconds(12); // 12s -> 5_000ms bucket
+        Instant longExpiry = FIXED_NOW.plusSeconds(900); // 900s -> 900_000ms 桶
+        Instant shortExpiry = FIXED_NOW.plusSeconds(12); // 12s -> 5_000ms 桶
 
         scheduler.schedule(101L, longExpiry);
         scheduler.schedule(202L, shortExpiry);
@@ -73,14 +73,14 @@ class RabbitReservationExpirySchedulerTest {
         assertThat(shortQueue.getArguments().get("x-dead-letter-routing-key"))
                 .isEqualTo(RabbitReservationExpiryConfiguration.EXPIRY_ROUTING_KEY);
 
-        // Shared O(1) bucket queues persist without x-expires.
+        // 共享的 O(1) 桶队列持久存在，不设 x-expires。
         assertThat(longQueue.getArguments()).doesNotContainKey("x-expires");
         assertThat(shortQueue.getArguments()).doesNotContainKey("x-expires");
         assertThat(longQueue.isDurable()).isTrue();
         assertThat(longQueue.isExclusive()).isFalse();
         assertThat(longQueue.isAutoDelete()).isFalse();
 
-        // Messages carry target deadline epoch ms.
+        // 消息携带目标截止时间的 epoch 毫秒。
         assertThat(rabbitTemplate.sends).hasSize(2);
         assertThat(rabbitTemplate.sends.get(0).exchange()).isEmpty();
         assertThat(rabbitTemplate.sends.get(0).routingKey()).isEqualTo(longQueue.getName());
@@ -100,7 +100,7 @@ class RabbitReservationExpirySchedulerTest {
             scheduler.schedule(ReservationDeadlineKind.APPROVAL, (long) i, FIXED_NOW.plusSeconds(15 + i));
         }
 
-        // The declaration is idempotent: 50 publishes still use only two broker queues.
+        // 声明是幂等的：发 50 条消息仍然只用两个 broker 队列。
         assertThat(amqpAdmin.declaredQueues).hasSize(50);
         assertThat(amqpAdmin.byName.keySet()).containsExactlyInAnyOrder(
                 topology.bucketQueueName(15_000L),
@@ -113,7 +113,7 @@ class RabbitReservationExpirySchedulerTest {
         Instant deadline = FIXED_NOW.plusSeconds(900);
         String bucket = topology.bucketQueueName(900_000L);
         scheduler.schedule(ReservationDeadlineKind.APPROVAL, 1L, deadline);
-        amqpAdmin.byName.clear(); // simulate loss of broker topology
+        amqpAdmin.byName.clear(); // 模拟 broker 拓扑丢失
         scheduler.schedule(ReservationDeadlineKind.APPROVAL, 2L, deadline);
         assertThat(amqpAdmin.byName).containsKey(bucket);
         assertThat(amqpAdmin.declaredQueues).hasSize(2);
@@ -161,11 +161,11 @@ class RabbitReservationExpirySchedulerTest {
 
     @Test
     void paymentDeadlineCarriesTaggedPayloadWithTargetTimestamp() {
-        Instant deadline = FIXED_NOW.plusSeconds(600); // 600s -> 300_000ms bucket
+        Instant deadline = FIXED_NOW.plusSeconds(600); // 600s -> 300_000ms 桶
         scheduler.schedule(ReservationDeadlineKind.APPROVAL, 8L, deadline);
         scheduler.schedule(ReservationDeadlineKind.PAYMENT, 8L, deadline);
 
-        // Both land in the same O(1) 300_000ms bucket; redeclaration is idempotent.
+        // 两条都落进同一个 O(1) 的 300_000ms 桶；重新声明是幂等的。
         assertThat(amqpAdmin.declaredQueues).hasSize(2);
         assertThat(amqpAdmin.byName).hasSize(1);
         assertThat(amqpAdmin.declaredQueues.get(0).getName()).isEqualTo(topology.bucketQueueName(300_000L));
@@ -190,13 +190,13 @@ class RabbitReservationExpirySchedulerTest {
                 .isEqualTo(new ReservationDeadlinePayload.Decoded(
                         ReservationDeadlineKind.PAYMENT, 123L, 1_732_600_000_000L));
 
-        // Legacy bare formats still decode with null deadlineEpochMs.
+        // 旧版的裸格式仍能解码，deadlineEpochMs 为 null。
         assertThat(ReservationDeadlinePayload.decode("123"))
                 .isEqualTo(new ReservationDeadlinePayload.Decoded(ReservationDeadlineKind.APPROVAL, 123L, null));
         assertThat(ReservationDeadlinePayload.decode("PAYMENT:123"))
                 .isEqualTo(new ReservationDeadlinePayload.Decoded(ReservationDeadlineKind.PAYMENT, 123L, null));
 
-        // Malformed payloads return null.
+        // 格式错误的消息返回 null。
         assertThat(ReservationDeadlinePayload.decode("123@")).isNull();
         assertThat(ReservationDeadlinePayload.decode("123@not-a-ts")).isNull();
         assertThat(ReservationDeadlinePayload.decode("123@1@2")).isNull();

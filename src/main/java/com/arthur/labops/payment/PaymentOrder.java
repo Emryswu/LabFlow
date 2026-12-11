@@ -13,9 +13,9 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
 /**
- * Local running total for one reservation's money. The authoritative history is
- * {@link PaymentTransaction}; this row is the folded-up view of it, so every
- * mutation here is driven by an accepted callback and never by a client request.
+ * 一个预约的资金在本地的累计账。权威的历史记录是 {@link PaymentTransaction}；
+ * 这一行是它汇总后的视图，所以这里的每次修改都由一次被接受的回调驱动，
+ * 永远不由客户端请求驱动。
  */
 @Entity
 @Table(name = "payment_orders")
@@ -86,7 +86,7 @@ public class PaymentOrder {
     public Instant getUpdatedAt() { return updatedAt; }
     public long getVersion() { return version; }
 
-    /** Net amount the channel should be holding for this order. */
+    /** 渠道对这个订单应当持有的净额。 */
     public long netCents() {
         return paidCents - refundedCents;
     }
@@ -95,31 +95,29 @@ public class PaymentOrder {
         return paidCents - refundedCents;
     }
 
-    /** What is still owed before this order is settled. */
+    /** 订单结清前还欠的金额。 */
     public long outstandingCents() {
         return amountCents - paidCents;
     }
 
     /**
-     * The platform sells one thing per order and takes one payment for it. Partial
-     * and split payments are deliberately out of scope, so the only coherent
-     * amount is the one still outstanding — anything else is money the platform
-     * cannot attribute, and attributing it anyway is how a single cent settles a
-     * 6000-cent booking.
+     * 平台一个订单只卖一样东西，也只收一笔钱。部分付款和拆分付款故意不支持，
+     * 所以唯一说得通的金额就是还没付的那部分。其他金额都是平台没法归属的钱，
+     * 硬要归属的话，一分钱就能把一笔 6000 分的预约结清。
      */
     public boolean acceptsPayment(long cents) {
         return cents == outstandingCents();
     }
 
-    /** A refund can never exceed what the channel is still holding for us. */
+    /** 退款永远不能超过渠道还替我们持有的金额。 */
     public boolean acceptsRefund(long cents) {
         return cents > 0 && cents <= refundableCents();
     }
 
     public void applyPayment(long cents) {
         if (!acceptsPayment(cents)) {
-            // The caller is expected to have asked first and answered the channel
-            // without applying anything. Reaching here is a bug, not bad input.
+            // 调用方应当先询问过，并且在不做任何入账的情况下回复了渠道。
+            // 走到这里是 bug，不是输入有误。
             throw new IllegalArgumentException(
                     "支付金额 " + cents + " 分与订单待付金额 " + outstandingCents() + " 分不符");
         }
@@ -129,21 +127,18 @@ public class PaymentOrder {
     }
 
     /**
-     * A late callback is still "the charge for this order". Accepting any other
-     * amount would book (and auto-refund) a number we cannot attribute to the
-     * reservation we already released. Unpaid closed orders have {@code paidCents
-     * == 0}, so the only coherent figure is the original billed amount.
+     * 迟到的回调仍然是“这个订单的扣款”。接受其他金额，就会记下（并自动退回）一个
+     * 我们没法归到已释放预约上的数字。未付款就关闭的订单 {@code paidCents == 0}，
+     * 所以唯一说得通的数字是最初的应付金额。
      */
     public boolean acceptsLatePayment(long cents) {
         return cents == amountCents && paidCents == 0;
     }
 
     /**
-     * Money that arrived after the order was already closed. It is real and has to
-     * be on the books, but the order is not settled by it — the platform is
-     * holding money for a reservation that no longer exists and owes it back.
-     * Folding this on as an ordinary payment is what produces the silent
-     * "reservation EXPIRED, order PAID, money kept" state.
+     * 订单已经关闭之后才到账的钱。它是真实的，必须入账，但订单不会因此结清：
+     * 平台替一个已经不存在的预约拿着钱，需要退回去。如果把它当普通付款记上，
+     * 就会悄悄出现“预约 EXPIRED、订单 PAID、钱被留下”这种状态。
      */
     public void applyLatePayment(long cents) {
         if (!acceptsLatePayment(cents)) {

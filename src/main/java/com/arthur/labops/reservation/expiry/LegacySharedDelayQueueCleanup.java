@@ -10,10 +10,9 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 /**
- * Removes the legacy shared FIFO delay queue used by the old per-message TTL design.
- * New schedules never publish there; any stuck head-of-line messages would otherwise
- * remain until their original long TTL elapsed. Pending rows are still covered by
- * {@link ReservationExpiryCompensationJob}.
+ * 删除旧版按消息 TTL 设计所用的共享 FIFO 延迟队列。新的调度不会再往里发消息；
+ * 否则卡在队首的消息会一直留到它们原来那个很长的 TTL 过去。待处理的行仍由
+ * {@link ReservationExpiryCompensationJob} 兜底。
  */
 @Component
 @Order(50)
@@ -47,7 +46,7 @@ public class LegacySharedDelayQueueCleanup implements ApplicationRunner {
         try {
             amqpAdmin.deleteExchange(RabbitExpiryTopologyProperties.LEGACY_DELAY_EXCHANGE);
         } catch (Exception ignored) {
-            // exchange may already be gone — not critical for new path
+            // exchange 可能已经不在了，对新路径没有影响
         }
     }
 }

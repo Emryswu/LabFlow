@@ -45,14 +45,13 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Reservation state-machine races that the existing sequential API tests do not cover.
+ * 现有顺序执行的 API 测试没覆盖到的预约状态机竞争。
  *
- * <p>CI ({@code ./mvnw verify} on GitHub Actions): default profile is H2 + local lock
- * + local expiry. All tests in this class run in CI. Approve/cancel/complete races
- * used to need MySQL {@code FOR UPDATE}. {@code Reservation.version} now fails a
- * lost update on H2 without row locks. Pessimistic locks are unchanged and remain
- * the primary guarantee on MySQL. Complementary HTTP pairs (double approve,
- * complete vs cancel) still assert 200+409 through MockMvc.
+ * <p>CI（GitHub Actions 上的 {@code ./mvnw verify}）：默认 profile 是 H2 + 本地锁 + 本地过期。
+ * 这个类的所有测试都在 CI 上运行。审批、取消、完成之间的竞争以前需要 MySQL 的
+ * {@code FOR UPDATE}，现在 {@code Reservation.version} 不靠行锁也能在 H2 上让丢失更新
+ * 失败。悲观锁没有变，仍是 MySQL 上的主要保证。互补的 HTTP 请求对（重复批准、完成
+ * vs 取消）仍通过 MockMvc 断言 200+409。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -77,16 +76,14 @@ class ReservationStateMachineConcurrencyTest {
     private PlatformTransactionManager transactionManager;
 
     /**
-     * Invariant: two writers that observed the same {@code Reservation.version}
-     * cannot both commit; exactly one mutation wins, the other is an optimistic
-     * lock failure (HTTP 409 {@code RESOURCE_BUSY} via {@code GlobalExceptionHandler}).
-     * Trigger: two {@code REQUIRES_NEW} transactions {@code findById} (no
-     * {@code PESSIMISTIC_WRITE}), {@link CyclicBarrier}, then approve vs cancel
-     * and flush. Pessimistic locks are skipped on purpose so this is the H2
-     * lost-update path {@code @Version} exists for — HTTP decide/cancel can
-     * serialize, and cancel of APPROVED is a legal second 200.
-     * Failure: {@code @Version} missing (both commit) or the exception is not
-     * translated to {@code OptimisticLockingFailureException}.
+     * 不变式：看到同一个 {@code Reservation.version} 的两个写入方不能都提交；恰好一个修改胜出，
+     * 另一个是乐观锁失败（经 {@code GlobalExceptionHandler} 转为 HTTP 409 {@code RESOURCE_BUSY}）。
+     * 触发方式：两个 {@code REQUIRES_NEW} 事务各自 {@code findById}（不加
+     * {@code PESSIMISTIC_WRITE}），{@link CyclicBarrier} 之后一个批准一个取消再 flush。
+     * 故意不加悲观锁，这样走的就是 {@code @Version} 要防的 H2 丢失更新路径：HTTP 的审批和
+     * 取消可能被串行化，而取消 APPROVED 是合法的第二个 200。
+     * 失败表现：缺少 {@code @Version}（两边都提交），或异常没被转换成
+     * {@code OptimisticLockingFailureException}。
      */
     @Test
     void concurrentApproveAndCancelLeaveExactlyOneTerminalStatus() throws Exception {
@@ -116,10 +113,10 @@ class ReservationStateMachineConcurrencyTest {
     }
 
     /**
-     * Invariant: a single PENDING reservation can be approved at most once.
-     * Trigger: admin and teacher both PATCH /decision APPROVED on the same row.
-     * Failure: missing {@code FOR UPDATE} on the reservation, or {@code decide}
-     * does not reject non-PENDING after the other transaction commits.
+     * 不变式：一个 PENDING 预约最多只能被批准一次。
+     * 触发方式：管理员和老师同时对同一行 PATCH /decision APPROVED。
+     * 失败表现：预约上缺少 {@code FOR UPDATE}，或者另一个事务提交后 {@code decide} 没有拒绝
+     * 非 PENDING 状态。
      */
     @Test
     void concurrentDoubleApproveYieldsOneSuccessAndOneConflict() throws Exception {
@@ -149,10 +146,9 @@ class ReservationStateMachineConcurrencyTest {
     }
 
     /**
-     * Invariant: overlapping PENDING rows cannot both become APPROVED.
-     * Trigger: insert two overlapping PENDING rows, then two teachers approve them
-     * at the same barrier. Occupied-slot checks only see APPROVED, so exactly one
-     * approval commits; the other gets 409.
+     * 不变式：重叠的 PENDING 行不能都变成 APPROVED。
+     * 触发方式：插入两条重叠的 PENDING 行，然后两个老师在同一个屏障处批准它们。占用时段
+     * 检查只看 APPROVED，所以恰好一个批准提交，另一个得到 409。
      */
     @Test
     void concurrentApproveOfOverlappingPendingLeavesSingleApproved() throws Exception {
@@ -189,9 +185,9 @@ class ReservationStateMachineConcurrencyTest {
     }
 
     /**
-     * Invariant: an APPROVED reservation is completed or cancelled, never both.
-     * Trigger: teacher PATCH /complete and student PATCH /cancel on the same APPROVED id.
-     * Failure: {@code @Version} missing (two 200s on H2) or status guards skipped.
+     * 不变式：APPROVED 预约要么被完成，要么被取消，不会两者都发生。
+     * 触发方式：老师 PATCH /complete，学生同时对同一个 APPROVED id PATCH /cancel。
+     * 失败表现：缺少 {@code @Version}（H2 上两个 200）或跳过了状态校验。
      */
     @Test
     void concurrentCompleteAndCancelOnApprovedLeaveOneTerminalStatus() throws Exception {
@@ -228,10 +224,9 @@ class ReservationStateMachineConcurrencyTest {
     }
 
     /**
-     * Invariant: the per-equipment lock serializes creates but does not invent conflicts
-     * for disjoint windows.
-     * Trigger: two students (same account) POST non-overlapping ranges at the same barrier.
-     * Failure: lock wait mapped to 409, or conflict query used the wrong interval comparison.
+     * 不变式：设备锁会把创建串行化，但不会给不相交的时间窗口凭空造出冲突。
+     * 触发方式：两个学生请求（同一账号）在同一个屏障处 POST 不重叠的时间范围。
+     * 失败表现：锁等待被映射成 409，或冲突查询用错了区间比较方式。
      */
     @Test
     void concurrentNonOverlappingCreatesOnSameEquipmentBothSucceed() throws Exception {
@@ -257,9 +252,8 @@ class ReservationStateMachineConcurrencyTest {
     }
 
     /**
-     * Invariant: overlapping PENDING creates are allowed; the equipment lock must
-     * not invent a conflict or hang.
-     * Trigger: three POSTs of the same window after a single CyclicBarrier.
+     * 不变式：允许创建重叠的 PENDING；设备锁不能凭空造出冲突，也不能卡住。
+     * 触发方式：同一个 CyclicBarrier 之后对同一个时间窗口发三次 POST。
      */
     @Test
     void threeConcurrentIdenticalCreatesAllStayPending() throws Exception {
@@ -283,12 +277,11 @@ class ReservationStateMachineConcurrencyTest {
     }
 
     /**
-     * Invariant: REJECTED / EXPIRED / CANCELLED are not conflicting statuses, so the
-     * slot can be booked again. COMPLETED/PENDING cannot be re-approved.
-     * Trigger: sequential legal then illegal transitions on one row, then a new create
-     * on the freed slot.
-     * Failure: occupied-slot checks still include REJECTED/EXPIRED/CANCELLED,
-     * or {@code decide}/{@code complete}/{@code cancel} skip the current-status guard.
+     * 不变式：REJECTED / EXPIRED / CANCELLED 不是冲突状态，所以时段可以再被预约。
+     * COMPLETED/PENDING 不能被再次批准。
+     * 触发方式：在一行上依次做合法和非法的状态流转，然后在空出来的时段上新建预约。
+     * 失败表现：占用时段检查仍包含 REJECTED/EXPIRED/CANCELLED，或者
+     * {@code decide}/{@code complete}/{@code cancel} 跳过了当前状态校验。
      */
     @Test
     void illegalTransitionsAreRejectedAndFreedSlotsAreReusable() throws Exception {

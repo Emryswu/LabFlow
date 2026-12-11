@@ -28,14 +28,11 @@ import com.arthur.labops.user.PlatformUserRepository;
 import com.arthur.labops.user.UserRole;
 
 /**
- * Fault reports and their repair workflow, plus the admin-only workflow for
- * payment-discrepancy tickets that share the same table.
+ * 故障报修及其维修流程，以及共用同一张表、只有管理员能处理的支付差错工单流程。
  *
- * <p>A fault report from a teacher or admin takes the equipment offline at once
- * and cancels (refunding where paid) every open reservation on it. A student's
- * report only cancels that student's own reservations. Assigning or claiming an
- * order also takes the equipment offline; closing or cancelling it lets
- * {@link EquipmentStatusService#sync} bring the equipment back.
+ * <p>老师或管理员报修会立即让设备下线，并取消该设备上所有未关闭的预约（已付款的
+ * 会退款）。学生报修只取消这个学生自己的预约。指派或认领工单也会让设备下线；
+ * 关闭或取消工单后，由 {@link EquipmentStatusService#sync} 让设备恢复。
  */
 @Service
 public class WorkOrderService {
@@ -43,9 +40,8 @@ public class WorkOrderService {
     private static final Set<WorkOrderStatus> ACTIVE_STATUSES = WorkOrderStatus.ACTIVE;
 
     /**
-     * Every reservation a fault report has to deal with, money included. Taking
-     * equipment offline must not skip a paid reservation — that would leave the
-     * user without the equipment and without their money.
+     * 故障报修需要处理的所有预约，包括涉及钱的。让设备下线时不能跳过已付款的预约，
+     * 否则用户既没了设备，也没了钱。
      */
     private static final Set<ReservationStatus> OPEN_RESERVATIONS = ReservationStatuses.OPEN;
 
@@ -79,7 +75,7 @@ public class WorkOrderService {
         this.discrepancyRefundSettler = discrepancyRefundSettler;
     }
 
-    // ---------------------------------------------------------------- report a fault
+    // ---------------------------------------------------------------- 报修
 
     @Transactional
     public WorkOrderResponse create(CreateWorkOrderRequest request) {
@@ -124,8 +120,8 @@ public class WorkOrderService {
                 request.description().trim(),
                 request.priority());
         if (privileged) {
-            // Only a privileged report holds the equipment offline. A student report
-            // leaves it usable, and must keep doing so when sync() next runs.
+            // 只有有权限的人报修才会让设备保持下线。学生报修不影响设备使用，下一次 sync()
+            // 运行后也必须保持这样。
             workOrder.markEquipmentTakenOffline();
         }
         return workOrderRepository.save(workOrder);
@@ -138,11 +134,11 @@ public class WorkOrderService {
                 : detail;
     }
 
-    // ---------------------------------------------------------------- claim
+    // ---------------------------------------------------------------- 认领
 
     /**
-     * A technician takes a SUBMITTED fault order for themselves. The row lock
-     * makes it atomic: when two technicians claim at once, the second gets 409.
+     * 技术员认领一张 SUBMITTED 状态的故障工单。行锁保证它是原子的：两个技术员同时认领时，
+     * 后到的会收到 409。
      */
     @Transactional
     public WorkOrderResponse claim(Long id) {
@@ -177,7 +173,7 @@ public class WorkOrderService {
         }
     }
 
-    // ---------------------------------------------------------------- move along the workflow
+    // ---------------------------------------------------------------- 推进流程
 
     @Transactional
     public WorkOrderResponse transition(Long id, TransitionWorkOrderRequest request) {
@@ -215,12 +211,12 @@ public class WorkOrderService {
     }
 
     /**
-     * Who may move a fault order:
+     * 谁可以推进故障工单：
      * <ul>
-     *   <li>Admin: assign to any technician, cancel, and work any fault order.
-     *       Payment discrepancies have their own admin-only flow.</li>
-     *   <li>Technician: claim a fault order, assign only to themselves through this
-     *       endpoint, work only orders assigned to them, never cancel.</li>
+     *   <li>管理员：指派给任意技术员、取消，以及处理任何故障工单。
+     *       支付差错有自己的仅管理员流程。</li>
+     *   <li>技术员：认领故障工单，通过这个接口只能指派给自己，只能处理指派给自己的工单，
+     *       不能取消。</li>
      * </ul>
      */
     private void ensureTransitionAuthorized(PlatformUser actor, FaultWorkOrder workOrder,
@@ -235,7 +231,7 @@ public class WorkOrderService {
             throw BusinessException.forbidden("WORK_ORDER_CANCEL_FORBIDDEN", "只有管理员可以取消工单");
         }
         if (target == WorkOrderStatus.ASSIGNED) {
-            // Through the status endpoint a technician can only take it themselves; /claim is the usual way.
+            // 通过状态接口，技术员只能把工单指派给自己；平时用 /claim。
             if (workOrder.getStatus() != WorkOrderStatus.SUBMITTED) {
                 throw BusinessException.conflict("WORK_ORDER_ALREADY_CLAIMED", "工单已被接单或状态不可接");
             }
@@ -311,7 +307,7 @@ public class WorkOrderService {
         }
     }
 
-    // ---------------------------------------------------------------- list
+    // ---------------------------------------------------------------- 列表
 
     @Transactional(readOnly = true)
     public Page<WorkOrderResponse> findAll(WorkOrderStatus status, WorkOrderPriority priority,
@@ -322,9 +318,9 @@ public class WorkOrderService {
                 .map(WorkOrderResponse::from);
     }
 
-    // ---------------------------------------------------------------- shared by the steps above
+    // ---------------------------------------------------------------- 以上各步共用
 
-    /** Acquires pessimistic locks in global Equipment -> FaultWorkOrder order. */
+    /** 按全局的 Equipment -> FaultWorkOrder 顺序获取悲观锁。 */
     private LockedWorkOrder lockEquipmentAndWorkOrder(Long workOrderId) {
         Long equipmentId = workOrderRepository.findEquipmentIdById(workOrderId)
                 .orElseThrow(() -> BusinessException.notFound("WORK_ORDER_NOT_FOUND", "故障工单不存在"));
@@ -347,9 +343,8 @@ public class WorkOrderService {
     }
 
     /**
-     * An assigned work order always holds its equipment offline, so the flag is set
-     * regardless of the equipment's current status — otherwise closing this order
-     * would let sync() bring the equipment back while it is still under repair.
+     * 已指派的工单总是让设备保持下线，所以不管设备当前状态如何都设置这个标志；否则关闭
+     * 这张工单会让 sync() 在设备还在维修时就把它恢复。
      */
     private void takeEquipmentOfflineFor(FaultWorkOrder workOrder, Equipment equipment, PlatformUser actor) {
         workOrder.markEquipmentTakenOffline();
@@ -379,8 +374,7 @@ public class WorkOrderService {
             if (onlyRequesterId != null && !onlyRequesterId.equals(reservation.getRequesterId())) {
                 continue;
             }
-            // Same transition the owner's own cancel goes through, so a paid
-            // reservation refunds here too instead of being closed on the quiet.
+            // 和所有者自己取消走同一段状态流转，所以已付款的预约在这里也会退款，而不是被悄悄关闭。
             ReservationClosure closure = closureService.close(reservation, now);
             if (closure == ReservationClosure.NOT_CLOSEABLE) {
                 continue;

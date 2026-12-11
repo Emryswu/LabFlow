@@ -3,11 +3,10 @@ package com.arthur.labops.reservation;
 import java.time.Instant;
 
 /**
- * A slot-holding reservation that overlaps a pending one, shown next to the
- * pending request so the approver sees the clash before pressing approve.
+ * 与某个待审批预约重叠、且占着时段的预约，显示在待审批申请旁边，让审批人在点批准前
+ * 就看到冲突。
  *
- * @param requesterName {@code null} when the viewer is a student looking at
- *                      someone else's booking
+ * @param requesterName 学生查看别人的预约时为 {@code null}
  */
 public record ReservationConflict(
         Long id,

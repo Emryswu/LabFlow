@@ -9,13 +9,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The platform's own account, used as the reporter on records the platform
- * raises for itself (currently reconciliation discrepancy tickets).
+ * 平台自己的账号，用作平台为自己生成的记录上的报告人（目前是对账差错工单）。
  *
- * <p>{@code fault_work_orders.reporter_id} has a foreign key to this table, so a
- * system-raised ticket needs a real row rather than a magic id. The account is
- * created disabled and its password hash is a fresh random value never written
- * down anywhere, so it cannot be logged into — it exists to be pointed at.
+ * <p>{@code fault_work_orders.reporter_id} 有指向这张表的外键，所以系统生成的工单需要
+ * 一行真实记录，而不是一个魔法 id。这个账号创建时就是禁用的，密码哈希是一个从未
+ * 记录在任何地方的随机值，所以无法登录：它存在只是为了被引用。
  */
 @Component
 public class SystemAccountInitializer implements ApplicationRunner {

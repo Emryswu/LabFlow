@@ -5,8 +5,8 @@ import java.net.InetAddress;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
- * Resolves the address stamped by the browser-facing BFF. The BFF overwrites
- * this header; the backend must remain on loopback or a private service network.
+ * 读取面向浏览器的 BFF 写入的客户端地址。BFF 会覆盖这个请求头；
+ * 后端必须只监听回环地址或私有服务网络。
  */
 final class ClientIpResolver {
 

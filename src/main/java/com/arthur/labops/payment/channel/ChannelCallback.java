@@ -3,13 +3,11 @@ package com.arthur.labops.payment.channel;
 import java.time.Instant;
 
 /**
- * The payload a real gateway would POST back.
+ * 真实网关会 POST 回来的报文。
  *
- * <p>{@code idempotencyKey} identifies the channel-facing attempt when the
- * platform supplied a merchant idempotency key; channel-originated operations
- * fall back to the channel transaction id. That keeps SUCCESS redelivery
- * idempotent and, just as importantly, lets a FAILED outcome be tied to the exact
- * attempt it rejected instead of whichever attempt happens to be current later.
+ * <p>平台提供了商户幂等 key 时，{@code idempotencyKey} 标识面向渠道的那次尝试；
+ * 渠道自己发起的操作则退回用渠道交易 id。这样 SUCCESS 重复投递保持幂等，同样
+ * 重要的是，FAILED 结果能对应到它拒绝的那次具体尝试，而不是之后恰好是当前的那次。
  */
 public record ChannelCallback(
         String orderNo,

@@ -20,12 +20,11 @@ import com.arthur.labops.reservation.expiry.ReservationDeadlineEvent;
 import com.arthur.labops.reservation.expiry.ReservationDeadlineKind;
 
 /**
- * Applies one channel callback, exactly once where money moved.
+ * 处理一次渠道回调，涉及资金变动的部分只生效一次。
  *
- * <p>Lock order throughout this class is equipment → reservation → payment_order
- * → payment_request. Nothing below may take a lock earlier in that sequence than
- * one it already holds, and nothing below may hand work that needs one of those
- * rows to a separate transaction.
+ * <p>本类中的加锁顺序始终是 equipment → reservation → payment_order
+ * → payment_request。下面任何代码都不能在已持有某把锁后再去拿顺序更靠前的锁，
+ * 也不能把需要这些行的工作交给另一个独立事务。
  */
 @Service
 public class PaymentCallbackService {
@@ -69,11 +68,9 @@ public class PaymentCallbackService {
     }
 
     public PaymentCallbackResult handle(PaymentCallbackRequest request) {
-        // Read only immutable routing columns before taking locks. Loading the
-        // PaymentOrder entity here would put a stale version in the persistence
-        // context while a concurrent callback owns the row; a later FOR UPDATE
-        // then returns that same managed instance instead of hydrating the newly
-        // committed version.
+        // 加锁前只读取不会变的路由字段。如果在这里加载 PaymentOrder 实体，并发回调
+        // 持有这行时，持久化上下文里会留下一个旧版本；之后的 FOR UPDATE 会直接返回
+        // 这个已托管的实例，而不是加载新提交的版本。
         PaymentOrderRepository.Routing routing = orderRepository.findRoutingByOrderNo(request.orderNo())
                 .orElseThrow(() -> BusinessException.notFound("PAYMENT_ORDER_NOT_FOUND", "支付订单不存在"));
 
@@ -124,7 +121,7 @@ public class PaymentCallbackService {
     }
 
     private boolean isReplay(PaymentCallbackRequest request) {
-        // Non-locking read after acquiring row locks avoids next-key locks for absent keys.
+        // 拿到行锁之后再做非加锁读，避免对不存在的 key 加 next-key 锁。
         if (transactionRepository.findByIdempotencyKey(request.idempotencyKey()).isPresent()) {
             log.info("Payment callback ignored as replay orderNo={} idempotencyKey={}",
                     request.orderNo(), request.idempotencyKey());
@@ -166,21 +163,17 @@ public class PaymentCallbackService {
     }
 
     /**
-     * Reopen only the request whose <em>current</em> channel key is named by this
-     * FAILED outcome. That covers delayed SENT callbacks, synchronous PENDING
-     * callbacks, and a late definitive answer after a transport failure left the
-     * request FAILED. Once the first rejection advances #0 to #1, any duplicate or
-     * delayed #0 rejection no longer matches and is a no-op.
+     * 只重新打开<em>当前</em>渠道 key 正是这次 FAILED 结果所指的那条请求。这覆盖了
+     * 延迟到达的 SENT 回调、同步返回的 PENDING 回调，以及传输失败把请求置为 FAILED
+     * 之后才来的明确答复。第一次拒绝把 #0 推进到 #1 后，任何重复或延迟的 #0 拒绝都
+     * 不再匹配，变成空操作。
      *
-     * <p>The candidates are locked before they are filtered, not after. Picking a
-     * row on an unlocked read and only then locking it would let a completion write
-     * settle the request in between, and this transaction would reopen a request it
-     * had already decided about on stale values. Locking in id order keeps two
-     * callbacks on the same order from deadlocking against each other.
+     * <p>候选请求先加锁再筛选，而不是先筛选再加锁。如果在不加锁的读上选中一行、再去
+     * 锁它，中间可能有一次完成写入把请求结清，这个事务就会基于过期的值重新打开一条
+     * 已经有结论的请求。按 id 顺序加锁，避免同一订单上的两个回调互相死锁。
      *
-     * <p>The exhausted-budget ticket is written in this transaction rather than a
-     * nested one: this transaction holds the equipment row exclusively, and the
-     * work-order insert needs that same row for its foreign-key check.
+     * <p>重试次数用尽时的工单在本事务里写，而不是嵌套事务：本事务独占持有设备行，
+     * 而插入工单时的外键检查也需要这一行。
      */
     private void reopenRejectedRequest(PaymentCallbackRequest request) {
         PaymentRequest outbound = findMatchingOutboundRequest(request);
@@ -240,8 +233,7 @@ public class PaymentCallbackService {
                              Reservation reservation,
                              Instant now) {
         order.applyRefund(request.amountCents());
-        // The entity owns cancellation eligibility. Pass processing time rather
-        // than occurredAt; all three rows are already locked.
+        // 能否取消由实体自己判断。传入的是处理时间而不是 occurredAt；三行都已经锁住了。
         if (order.getStatus() == PaymentOrderStatus.REFUNDED
                 && reservation.cancelOnFullRefundIfNotStarted(now)) {
             auditLogService.recordSystem("RESERVATION_CANCELLED", "RESERVATION", reservation.getId(),

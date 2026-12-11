@@ -11,19 +11,18 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * RabbitMQ delayed expiry topology (no delayed-message plugin required).
+ * RabbitMQ 延迟过期拓扑（不需要 delayed-message 插件）。
  *
- * <p>Design (O(1) time-bucketed delay ladder + cascading requeue + lazy disarm):
+ * <p>设计（O(1) 的时间桶延迟阶梯 + 级联重新入队 + 延迟撤销）：
  * <ul>
- *   <li>A constant set of shared bucket queues ({@code {delayQueuePrefix}bucket.{bucketMs}ms}),
- *       each with a uniform queue-level {@code x-message-ttl} equal to {@code bucketMs}
- *       dead-lettering into the shared expiry work exchange/queue.</li>
- *   <li>Uniform TTL inside every bucket queue eliminates per-message FIFO head-of-line
- *       blocking while keeping total broker queue count constant {@code O(1)}.</li>
- *   <li>Payloads carry the target {@code deadlineEpochMs}. When a bucket expires early,
- *       the listener checks reservation state (lazy disarm if already settled) or cascades
- *       into the next finer bucket until {@code now >= deadline}.</li>
- *   <li>DB compensation scan remains as a safety net if broker/messages are lost.</li>
+ *   <li>一组数量固定的共享桶队列（{@code {delayQueuePrefix}bucket.{bucketMs}ms}），
+ *       每个队列级别的 {@code x-message-ttl} 统一等于 {@code bucketMs}，到期后死信转入
+ *       共享的过期工作 exchange/队列。</li>
+ *   <li>每个桶队列内 TTL 一致，消除了按消息 TTL 造成的 FIFO 队首阻塞，同时 broker 上的
+ *       队列总数保持常数 {@code O(1)}。</li>
+ *   <li>消息体携带目标 {@code deadlineEpochMs}。桶提前到期时，监听器检查预约状态（已有
+ *       结论就延迟撤销），否则级联进入下一个更细的桶，直到 {@code now >= deadline}。</li>
+ *   <li>broker 或消息丢失时，数据库补偿扫描仍然兜底。</li>
  * </ul>
  */
 @Configuration

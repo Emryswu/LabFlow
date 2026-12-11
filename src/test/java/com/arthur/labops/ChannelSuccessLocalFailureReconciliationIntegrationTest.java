@@ -32,14 +32,12 @@ import com.arthur.labops.workorder.WorkOrderStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Scenario 3 — the channel took the money, the local side never recorded it.
+ * 场景 3：渠道收了钱，本地却从没记下。
  *
- * <p>The callback is queued and then dropped, which is what a failed local write
- * or a delivery that never lands looks like from the outside: the channel's books
- * have the payment, ours do not. Nothing in the request path can notice this —
- * there is no request. Only the T+1 comparison finds it, and it has to find it by
- * looking at what the ledger actually recorded rather than at what the order was
- * expected to collect, because those two agree here.
+ * <p>回调先排队然后被丢弃，从外面看，这就是本地写入失败或投递一直没到达的样子：
+ * 渠道账上有这笔付款，我们的账上没有。请求路径上没有任何东西能发现它，因为根本
+ * 没有请求。只有 T+1 对比能找到它，而且必须看流水实际记下了什么，而不是订单预期
+ * 应收多少，因为这里两者恰好一致。
  */
 @SpringBootTest(properties = {
         "labops.payment.channel.callback-mode=MANUAL",
@@ -127,13 +125,12 @@ class ChannelSuccessLocalFailureReconciliationIntegrationTest {
         assertThat(ticket.getDiscrepancyKey()).isEqualTo(forOrder.get(0).key());
         assertThat(ticket.getDescription()).contains(String.valueOf(CHARGED_CENTS));
 
-        // An accounting break says nothing about the hardware.
+        // 账务出问题和硬件没有任何关系。
         assertThat(ticket.isEquipmentTakenOffline()).isFalse();
         assertThat(equipmentRepository.findById(equipmentId).orElseThrow().getStatus())
                 .isNotEqualTo(EquipmentStatus.MAINTENANCE);
 
-        // Re-running the same day is expected operational behaviour and must not
-        // pile up a second ticket for the same finding.
+        // 同一天重跑是预期内的运维操作，不能为同一个问题再堆出第二张工单。
         reconciliationService.reconcile(settlementDate);
         assertThat(workOrderRepository.findAll().stream()
                 .filter(workOrder -> workOrder.getCategory() == WorkOrderCategory.PAYMENT_DISCREPANCY)
@@ -141,7 +138,7 @@ class ChannelSuccessLocalFailureReconciliationIntegrationTest {
                 .count())
                 .isEqualTo(1L);
 
-        // A payment discrepancy must not block someone reporting a real fault.
+        // 支付差错不能挡住别人报告真实故障。
         assertThat(workOrderRepository.existsByEquipmentIdAndCategoryAndStatusIn(
                 equipmentId, WorkOrderCategory.FAULT, EnumSet.allOf(WorkOrderStatus.class)))
                 .isFalse();

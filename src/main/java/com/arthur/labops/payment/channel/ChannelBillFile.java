@@ -10,9 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * T+1 settlement file, CSV. Deliberately a flat file rather than a shared table:
- * reconciliation must read the channel's version of the truth through the same
- * narrow interface a real integration would, not by peeking at local state.
+ * T+1 结算文件，CSV 格式。故意用平面文件而不是共享表：对账必须像真实对接那样，
+ * 通过同样窄的接口读取渠道那边的事实，而不是偷看本地状态。
  */
 public final class ChannelBillFile {
 

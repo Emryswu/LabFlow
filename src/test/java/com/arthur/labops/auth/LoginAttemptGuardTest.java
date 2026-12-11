@@ -63,9 +63,8 @@ class LoginAttemptGuardTest {
     }
 
     /**
-     * A single check must not walk the whole bucket map. Buckets are created by the
-     * brute-force traffic this guard defends against, so a per-request sweep made
-     * every login slower exactly as an attack ramped up.
+     * 单次检查不能遍历整张桶表。桶是由这个限流要防的暴力破解流量创建的，所以每次请求都
+     * 清扫一遍，会恰好在攻击加剧时让每次登录都变慢。
      */
     @Test
     void singleCheckDoesNotSweepUnrelatedBuckets() throws Exception {
@@ -78,13 +77,13 @@ class LoginAttemptGuardTest {
 
         Thread.sleep(100);
 
-        // Every bucket above is now expired. One unrelated check touches only the
-        // two keys it reads, so the other 40 must survive untouched.
+        // 上面的每个桶现在都过期了。一次无关的检查只碰它读的两个 key，所以另外 40 个必须
+        // 原封不动地留着。
         assertThatCode(() -> guard.beginAttempt("203.0.113.99", "someone"))
                 .doesNotThrowAnyException();
         assertThat(guard.windowCount()).isEqualTo(bucketsBefore + 2);
 
-        // The scheduled sweep is what reclaims them.
+        // 回收它们靠的是定时清扫。
         guard.evictExpiredWindows();
         assertThat(guard.windowCount()).isEqualTo(2);
     }

@@ -1,9 +1,8 @@
 package com.arthur.labops.payment;
 
 /**
- * Published inside the transaction that owed the request, acted on after it
- * commits. A refund must never leave the building for a cancellation that then
- * rolled back.
+ * 在产生这笔请求的事务内发布，提交后才处理。绝不能为一个随后回滚了的取消
+ * 把退款发出去。
  */
 public record PaymentRequestQueuedEvent(String idempotencyKey) {
 }

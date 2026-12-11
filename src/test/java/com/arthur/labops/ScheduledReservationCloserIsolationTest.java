@@ -19,11 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
 import com.arthur.labops.equipment.EquipmentStatusService;
 
 /**
- * A scheduled closer runs in its own transaction, reads the reservation's
- * equipment id, waits for the equipment lock and then syncs the equipment
- * status. Under InnoDB REPEATABLE READ that first read pins a snapshot, so the
- * sync misses whatever the lock holder confirmed in the meantime and can mark an
- * equipment in use as available. Every such transaction must read committed.
+ * 定时关闭任务在自己的事务里运行：读预约的设备 id，等设备锁，然后同步设备状态。在
+ * InnoDB REPEATABLE READ 下，第一次读就固定了快照，所以同步会漏掉持锁者在此期间确认
+ * 的预约，可能把正在使用的设备标成空闲。每个这样的事务都必须用读已提交。
  */
 class ScheduledReservationCloserIsolationTest {
 

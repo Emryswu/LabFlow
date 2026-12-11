@@ -11,7 +11,7 @@ public enum WorkOrderStatus {
     CLOSED,
     CANCELLED;
 
-    /** Non-terminal statuses representing work orders that are still open. */
+    /** 表示工单仍未关闭的非终态状态。 */
     public static final Set<WorkOrderStatus> ACTIVE = Set.copyOf(EnumSet.of(
             SUBMITTED,
             ASSIGNED,

@@ -17,7 +17,7 @@ public record CreateEquipmentRequest(
         @Size(max = 80) String responsiblePerson,
         LocalDate purchaseDate,
         @Size(max = 500) String description,
-        /** Cents per hour. Omitted or zero means the equipment is free to reserve. */
+        /** 每小时价格，单位分。不填或为零表示免费预约。 */
         @PositiveOrZero @Max(Equipment.MAX_HOURLY_PRICE_CENTS) Long hourlyPriceCents
 ) {
     public CreateEquipmentRequest(String code, String name, String category, String location) {

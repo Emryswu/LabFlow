@@ -23,7 +23,7 @@ public class ReconciliationController {
         this.reconciliationService = reconciliationService;
     }
 
-    /** Admin-triggered re-run. Safe to repeat: tickets are keyed by the discrepancy. */
+    /** 管理员手动重跑。可以重复执行：工单以差错为键。 */
     @PostMapping("/run")
     ReconciliationReport run(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate settlementDate) {
         channel.writeDailyBill(settlementDate);
