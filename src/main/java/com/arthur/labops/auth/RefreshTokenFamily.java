@@ -71,31 +71,15 @@ public class RefreshTokenFamily {
         this.currentTokenId = null;
     }
 
-    public Long getId() {
-        return id;
-    }
-
-    public PlatformUser getUser() {
-        return user;
-    }
-
-    public Long getCurrentTokenId() {
-        return currentTokenId;
-    }
+    public Long getId() { return id; }
+    public PlatformUser getUser() { return user; }
+    public Long getCurrentTokenId() { return currentTokenId; }
 
     public void setCurrentTokenId(Long currentTokenId) {
         this.currentTokenId = currentTokenId;
     }
 
-    public Instant getRevokedAt() {
-        return revokedAt;
-    }
-
-    public RefreshTokenRevokeReason getRevokeReason() {
-        return revokeReason;
-    }
-
-    public long getVersion() {
-        return version;
-    }
+    public Instant getRevokedAt() { return revokedAt; }
+    public RefreshTokenRevokeReason getRevokeReason() { return revokeReason; }
+    public long getVersion() { return version; }
 }

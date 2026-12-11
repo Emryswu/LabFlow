@@ -11,8 +11,9 @@ import com.arthur.labops.workorder.FaultWorkOrderRepository;
 import com.arthur.labops.workorder.WorkOrderStatus;
 
 /**
- * 按业务优先级同步设备状态：
- * RETIRED &gt; MAINTENANCE（存在未关闭工单）&gt; IN_USE（当前时段有已批准预约）&gt; AVAILABLE
+ * Recomputes an equipment's status from what currently holds it, highest
+ * priority first: RETIRED &gt; MAINTENANCE (an open work order took it offline)
+ * &gt; IN_USE (a confirmed reservation covers right now) &gt; AVAILABLE.
  */
 @Service
 public class EquipmentStatusService {

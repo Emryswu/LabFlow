@@ -109,7 +109,7 @@ public class WorkOrderService {
         PlatformUser reporter = currentUserService.getRequiredUser();
         Equipment equipment = lockReportableEquipment(request.equipmentId());
 
-        boolean privileged = privilegedReporter(reporter);
+        boolean privileged = isPrivilegedReporter(reporter);
         int cancelledReservations = privileged
                 ? takeEquipmentOffline(equipment, reporter)
                 : cancelOwnOpenReservations(equipment.getId(), reporter);
@@ -121,8 +121,8 @@ public class WorkOrderService {
     }
 
     /**
-     * 维修员原子接单：仅能将 SUBMITTED 故障工单接给自己。
-     * 依赖悲观锁；并发下第二人得到 409。
+     * A technician takes a SUBMITTED fault order for themselves. The row lock
+     * makes it atomic: when two technicians claim at once, the second gets 409.
      */
     @Transactional
     public WorkOrderResponse claim(Long id) {
@@ -228,7 +228,7 @@ public class WorkOrderService {
             throw BusinessException.conflict(
                     "INVALID_WORK_ORDER_TRANSITION", "工单不能从 " + current + " 流转到 " + target);
         }
-        assertTransitionAuthorized(actor, workOrder, target, requestedAssigneeId);
+        ensureTransitionAuthorized(actor, workOrder, target, requestedAssigneeId);
         if (target == WorkOrderStatus.ASSIGNED) {
             Long assigneeId = resolveAssigneeForAssignment(actor, requestedAssigneeId);
             assignWorkOrder(workOrder, equipment, assigneeId, actor);
@@ -285,7 +285,7 @@ public class WorkOrderService {
                                                            WorkOrderStatus current,
                                                            WorkOrderStatus target,
                                                            Long requestedAssigneeId) {
-        validateDiscrepancyTransition(actor, current, target, requestedAssigneeId);
+        ensureDiscrepancyTransitionAllowed(actor, current, target, requestedAssigneeId);
         workOrder.transitionTo(target);
         if (target == WorkOrderStatus.CLOSED) {
             settleRefundingReservationIfApplicable(actor, equipment, workOrder);
@@ -295,7 +295,7 @@ public class WorkOrderService {
         return WorkOrderResponse.from(workOrder);
     }
 
-    private static void validateDiscrepancyTransition(PlatformUser actor, WorkOrderStatus current,
+    private static void ensureDiscrepancyTransitionAllowed(PlatformUser actor, WorkOrderStatus current,
                                                       WorkOrderStatus target, Long requestedAssigneeId) {
         if (actor.getRole() != UserRole.ADMIN) {
             throw BusinessException.forbidden("WORK_ORDER_CATEGORY_FORBIDDEN", "对账差异工单仅由管理员处理");
@@ -345,11 +345,15 @@ public class WorkOrderService {
     }
 
     /**
-     * 权限模型：
-     * - 管理员：可派给任意维修员、取消、处理任意故障工单；对账差异走独立 admin-only 流程
-     * - 维修员：可主动接故障单（claim）；派单接口只能指定自己；处理仅限自己的故障单；不可取消
+     * Who may move a fault order:
+     * <ul>
+     *   <li>Admin: assign to any technician, cancel, and work any fault order.
+     *       Payment discrepancies have their own admin-only flow.</li>
+     *   <li>Technician: claim a fault order, assign only to themselves through this
+     *       endpoint, work only orders assigned to them, never cancel.</li>
+     * </ul>
      */
-    private void assertTransitionAuthorized(PlatformUser actor, FaultWorkOrder workOrder,
+    private void ensureTransitionAuthorized(PlatformUser actor, FaultWorkOrder workOrder,
                                             WorkOrderStatus target, Long requestedAssigneeId) {
         if (actor.getRole() == UserRole.ADMIN) {
             return;
@@ -361,7 +365,7 @@ public class WorkOrderService {
             throw BusinessException.forbidden("WORK_ORDER_CANCEL_FORBIDDEN", "只有管理员可以取消工单");
         }
         if (target == WorkOrderStatus.ASSIGNED) {
-            // 维修员通过 status 接口只能接给自己；推荐使用 /claim
+            // Through the status endpoint a technician can only take it themselves; /claim is the usual way.
             if (workOrder.getStatus() != WorkOrderStatus.SUBMITTED) {
                 throw BusinessException.conflict("WORK_ORDER_ALREADY_CLAIMED", "工单已被接单或状态不可接");
             }
@@ -421,7 +425,7 @@ public class WorkOrderService {
     private record LockedWorkOrder(Equipment equipment, FaultWorkOrder workOrder) {
     }
 
-    private boolean privilegedReporter(PlatformUser actor) {
+    private boolean isPrivilegedReporter(PlatformUser actor) {
         return actor.getRole() == UserRole.ADMIN || actor.getRole() == UserRole.TEACHER;
     }
 

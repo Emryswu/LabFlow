@@ -20,10 +20,17 @@ import com.arthur.labops.reservation.ReservationRepository;
 import com.arthur.labops.reservation.ReservationStatuses;
 
 /**
- * DB 兜底扫描：即便本地定时或 RabbitMQ 延时消息失败，也能过期待审批预约，并同步设备状态。
- * 时段已结束的已批准/已支付预约在这里自动完成，否则它们会永远占着配额、
- * 让冲突检测和设备状态同步随历史越扫越多。
- * 每条预约在独立事务里按 Equipment → Reservation 加锁，避免与审批/报修形成死锁。
+ * Database safety-net scan. If the local timer or a RabbitMQ delay message is
+ * lost, this still expires overdue pending reservations, closes elapsed payment
+ * windows, and syncs equipment status.
+ *
+ * <p>It also completes APPROVED/PAID reservations whose slot has ended. Without
+ * that they would hold the requester's quota forever, and every conflict check
+ * and status sync would keep scanning a growing history.
+ *
+ * <p>Each reservation is handled in its own transaction and locked Equipment
+ * &rarr; Reservation, the same order as approval and fault reporting, so the
+ * scan cannot deadlock with them.
  */
 @Component
 public class ReservationExpiryCompensationJob {

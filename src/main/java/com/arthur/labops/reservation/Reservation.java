@@ -92,6 +92,11 @@ public class Reservation {
     public String getPurpose() { return purpose; }
     public Instant getStartTime() { return startTime; }
     public Instant getEndTime() { return endTime; }
+    public ReservationStatus getStatus() { return status; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getExpiresAt() { return expiresAt; }
+    public Instant getPaymentDeadline() { return paymentDeadline; }
+    public long getVersion() { return version; }
 
     /**
      * Half-open overlap with {@code [start, end)}: back-to-back slots do not clash.
@@ -101,11 +106,6 @@ public class Reservation {
     public boolean overlaps(Instant start, Instant end) {
         return startTime.isBefore(end) && endTime.isAfter(start);
     }
-    public ReservationStatus getStatus() { return status; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getExpiresAt() { return expiresAt; }
-    public Instant getPaymentDeadline() { return paymentDeadline; }
-    public long getVersion() { return version; }
 
     public void approve() {
         status = ReservationStatus.APPROVED;

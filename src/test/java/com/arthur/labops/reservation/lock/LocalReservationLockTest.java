@@ -131,20 +131,20 @@ class LocalReservationLockTest {
         Instant start = Instant.parse("2026-12-01T10:00:00Z");
         Instant end = Instant.parse("2026-12-01T12:00:00Z");
 
-        assertThatThrownBy(() -> lock.execute(null, () -> "ok"))
+        assertThatThrownBy(() -> lock.withEquipmentLock(null, () -> "ok"))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> lock.executeWindow(null, start, end, () -> "ok"))
+        assertThatThrownBy(() -> lock.withSlotLocks(null, start, end, () -> "ok"))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> lock.executeUser(null, () -> "ok"))
+        assertThatThrownBy(() -> lock.withUserLock(null, () -> "ok"))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> lock.execute(1L, null))
+        assertThatThrownBy(() -> lock.withEquipmentLock(1L, null))
                 .isInstanceOf(NullPointerException.class);
     }
 
     private static Void hold(LocalReservationLock lock, long equipmentId, CyclicBarrier start,
                              AtomicInteger inside, AtomicInteger maxInside) throws Exception {
         start.await(5, TimeUnit.SECONDS);
-        return lock.execute(equipmentId, () -> {
+        return lock.withEquipmentLock(equipmentId, () -> {
             int now = inside.incrementAndGet();
             maxInside.accumulateAndGet(now, Math::max);
             try {
@@ -162,7 +162,7 @@ class LocalReservationLockTest {
                                              Instant startTime, Instant endTime, CyclicBarrier start,
                                              AtomicInteger inside, AtomicInteger maxInside) throws Exception {
         start.await(5, TimeUnit.SECONDS);
-        return lock.executeWindow(equipmentId, startTime, endTime, () -> {
+        return lock.withSlotLocks(equipmentId, startTime, endTime, () -> {
             int now = inside.incrementAndGet();
             maxInside.accumulateAndGet(now, Math::max);
             try {
@@ -179,7 +179,7 @@ class LocalReservationLockTest {
     private static Void holdWindowConcurrent(LocalReservationLock lock, long equipmentId,
                                              Instant startTime, Instant endTime, CountDownLatch bothEntered,
                                              AtomicInteger inside, AtomicInteger maxInside) {
-        return lock.executeWindow(equipmentId, startTime, endTime, () -> {
+        return lock.withSlotLocks(equipmentId, startTime, endTime, () -> {
             int now = inside.incrementAndGet();
             maxInside.accumulateAndGet(now, Math::max);
             bothEntered.countDown();

@@ -85,7 +85,7 @@ public class DemoDataInitializer implements ApplicationRunner {
 
         ZoneId zone = ZoneId.systemDefault();
         LocalDate today = LocalDate.now(zone);
-        // 按本地时区生成自然错开的整点/半点
+        // Slots on the hour or half hour in the local time zone, spread over the next days.
         Instant res1Start = today.plusDays(1).atTime(9, 0).atZone(zone).toInstant();
         Instant res1End = res1Start.plus(3, ChronoUnit.HOURS);
         Instant res2Start = today.plusDays(1).atTime(10, 30).atZone(zone).toInstant();

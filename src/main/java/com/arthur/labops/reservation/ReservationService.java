@@ -91,11 +91,11 @@ public class ReservationService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationResponse create(CreateReservationRequest request) {
         Instant now = Instant.now();
-        validateTimeWindow(request.startTime(), request.endTime(), now);
+        ensureValidTimeWindow(request.startTime(), request.endTime(), now);
 
         PlatformUser requester = lockUserAndEnsureQuota(currentUserService.getRequiredUser());
         Equipment equipment = lockReservableEquipment(request.equipmentId());
-        assertNoConflict(equipment.getId(), request.startTime(), request.endTime(), null);
+        ensureNoConflict(equipment.getId(), request.startTime(), request.endTime(), null);
 
         Reservation saved = saveNewReservation(equipment, requester, request, now);
         auditLogService.record(requester, "RESERVATION_CREATED", "RESERVATION", saved.getId(),
@@ -108,8 +108,8 @@ public class ReservationService {
     @Transactional(isolation = Isolation.READ_COMMITTED, noRollbackFor = ReservationAlreadyExpiredException.class)
     public ReservationResponse decide(Long reservationId, ReservationDecisionRequest request) {
         PlatformUser actor = currentUserService.getRequiredUser();
-        assertTeacherOrAdmin(actor);
-        Reservation reservation = findForStateChange(reservationId);
+        ensureTeacherOrAdmin(actor);
+        Reservation reservation = lockEquipmentAndReservation(reservationId);
         Instant now = Instant.now();
         ensurePendingAndUnexpired(reservation, now);
 
@@ -124,7 +124,7 @@ public class ReservationService {
     }
 
     private PlatformUser lockUserAndEnsureQuota(PlatformUser requester) {
-        userRepositoryForUpdate(requester.getId());
+        lockUser(requester.getId());
         long active = reservationRepository.countByRequesterIdAndStatusIn(
                 requester.getId(), QUOTA_STATUSES);
         if (active >= maxActivePerUser) {
@@ -177,7 +177,7 @@ public class ReservationService {
             case APPROVED -> {
                 Equipment equipment = reservation.getEquipment();
                 ensureEquipmentReservable(equipment);
-                assertNoConflict(
+                ensureNoConflict(
                         equipment.getId(),
                         reservation.getStartTime(),
                         reservation.getEndTime(),
@@ -262,7 +262,7 @@ public class ReservationService {
     @Transactional
     public ReservationResponse cancel(Long reservationId) {
         PlatformUser actor = currentUserService.getRequiredUser();
-        Reservation reservation = findForStateChange(reservationId);
+        Reservation reservation = lockEquipmentAndReservation(reservationId);
         ensureCancellableBy(reservation, actor);
 
         Long equipmentId = reservation.getEquipment().getId();
@@ -283,8 +283,8 @@ public class ReservationService {
     @Transactional
     public ReservationResponse complete(Long reservationId) {
         PlatformUser actor = currentUserService.getRequiredUser();
-        assertTeacherOrAdmin(actor);
-        Reservation reservation = findForStateChange(reservationId);
+        ensureTeacherOrAdmin(actor);
+        Reservation reservation = lockEquipmentAndReservation(reservationId);
         // APPROVED (free) and PAID (settled) are the two confirmed forms.
         if (!ReservationStatuses.CONFIRMED.contains(reservation.getStatus())) {
             throw BusinessException.conflict("RESERVATION_NOT_COMPLETABLE", "只有已批准或已支付预约可以完成");
@@ -349,7 +349,8 @@ public class ReservationService {
                     builder.equal(root.get("requesterId"), actor.getId()));
         }
         if (actor.getRole() == UserRole.TECHNICIAN) {
-            // 维修员侧重点是设备可用性，只看已批准/进行相关状态的排期
+            // Technicians care about equipment availability, so they only see
+            // reservations that are pending or hold the slot.
             return specification.and((root, query, builder) ->
                     root.get("status").in(ReservationStatus.PENDING, ReservationStatus.APPROVED,
                             ReservationStatus.AWAITING_PAYMENT, ReservationStatus.PAID));
@@ -359,7 +360,7 @@ public class ReservationService {
 
     /**
      * One query for the whole page instead of one per pending row. Uses the same
-     * statuses and overlap rule as {@link #assertNoConflict}, so a non-empty list
+     * statuses and overlap rule as {@link #ensureNoConflict}, so a non-empty list
      * means approval would answer RESERVATION_CONFLICT right now. It is a hint,
      * not a lock: approval still re-checks under the equipment row lock.
      */
@@ -415,19 +416,20 @@ public class ReservationService {
     private record TimeBounds(Instant start, Instant end) {
     }
 
+    /** Row lock on the requester, so two requests from one user cannot both pass the quota check. */
+    private void lockUser(Long userId) {
+        userRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> BusinessException.unauthorized(
+                        "CURRENT_USER_NOT_FOUND", "当前登录用户不存在"));
+    }
+
     /**
      * Reservation state changes and work-order creation both touch the same
      * equipment + reservation rows. Always acquire the equipment row first,
      * then the reservation row, so concurrent approval/cancel/complete and
      * fault reporting cannot form an Equipment <-> Reservation deadlock cycle.
      */
-    private void userRepositoryForUpdate(Long userId) {
-        userRepository.findByIdForUpdate(userId)
-                .orElseThrow(() -> BusinessException.unauthorized(
-                        "CURRENT_USER_NOT_FOUND", "当前登录用户不存在"));
-    }
-
-    private Reservation findForStateChange(Long reservationId) {
+    private Reservation lockEquipmentAndReservation(Long reservationId) {
         Long equipmentId = reservationRepository.findEquipmentIdById(reservationId)
                 .orElseThrow(() -> BusinessException.notFound("RESERVATION_NOT_FOUND", "预约不存在"));
 
@@ -438,13 +440,13 @@ public class ReservationService {
                 .orElseThrow(() -> BusinessException.notFound("RESERVATION_NOT_FOUND", "预约不存在"));
     }
 
-    private void assertTeacherOrAdmin(PlatformUser actor) {
+    private void ensureTeacherOrAdmin(PlatformUser actor) {
         if (actor.getRole() != UserRole.TEACHER && actor.getRole() != UserRole.ADMIN) {
             throw BusinessException.forbidden("RESERVATION_DECISION_FORBIDDEN", "当前角色无权审批或完成预约");
         }
     }
 
-    private void validateTimeWindow(Instant start, Instant end, Instant now) {
+    private void ensureValidTimeWindow(Instant start, Instant end, Instant now) {
         if (!start.isBefore(end)) {
             throw BusinessException.badRequest("INVALID_RESERVATION_TIME", "预约开始时间必须早于结束时间");
         }
@@ -462,7 +464,7 @@ public class ReservationService {
         }
     }
 
-    private void assertNoConflict(Long equipmentId, Instant start, Instant end, Long excludeId) {
+    private void ensureNoConflict(Long equipmentId, Instant start, Instant end, Long excludeId) {
         // The caller owns the equipment PK lock, so other slot writers cannot
         // introduce a conflicting reservation until this transaction completes.
         // Keep the current read; READ_COMMITTED avoids RR gap locking on the

@@ -145,7 +145,7 @@ public class Equipment {
         updatedAt = Instant.now();
     }
 
-    /** 由状态同步服务调用；已退役设备不会被覆盖。 */
+    /** Called by {@link EquipmentStatusService}; a retired equipment is never overwritten. */
     public void forceStatus(EquipmentStatus next) {
         if (status == EquipmentStatus.RETIRED) {
             return;

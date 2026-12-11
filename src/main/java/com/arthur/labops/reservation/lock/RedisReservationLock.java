@@ -70,21 +70,21 @@ public class RedisReservationLock implements ReservationLock {
     }
 
     @Override
-    public <T> T execute(Long equipmentId, Supplier<T> action) {
-        return executeKeys(List.of(ReservationLockKeys.equipmentKey(EQUIPMENT_PREFIX, equipmentId)), action);
+    public <T> T withEquipmentLock(Long equipmentId, Supplier<T> action) {
+        return withLocks(List.of(ReservationLockKeys.equipmentKey(EQUIPMENT_PREFIX, equipmentId)), action);
     }
 
     @Override
-    public <T> T executeWindow(Long equipmentId, Instant startTime, Instant endTime, Supplier<T> action) {
-        return executeKeys(ReservationLockKeys.forWindow(EQUIPMENT_PREFIX, equipmentId, startTime, endTime), action);
+    public <T> T withSlotLocks(Long equipmentId, Instant startTime, Instant endTime, Supplier<T> action) {
+        return withLocks(ReservationLockKeys.forWindow(EQUIPMENT_PREFIX, equipmentId, startTime, endTime), action);
     }
 
     @Override
-    public <T> T executeUser(Long userId, Supplier<T> action) {
-        return executeKeys(List.of(ReservationLockKeys.userKey(USER_PREFIX, userId)), action);
+    public <T> T withUserLock(Long userId, Supplier<T> action) {
+        return withLocks(List.of(ReservationLockKeys.userKey(USER_PREFIX, userId)), action);
     }
 
-    private <T> T executeKeys(List<String> keys, Supplier<T> action) {
+    private <T> T withLocks(List<String> keys, Supplier<T> action) {
         Objects.requireNonNull(action, "action must not be null");
         long deadline = System.nanoTime() + waitTime.toNanos();
         List<HeldLock> acquired = new ArrayList<>(keys.size());
@@ -140,7 +140,8 @@ public class RedisReservationLock implements ReservationLock {
                         result);
             }
         } catch (DataAccessException ignored) {
-            // 锁带有租约，释放失败时会自动过期，不能覆盖已经完成的业务结果。
+            // The lock has a lease and expires on its own; a failed release must not
+            // turn an already-committed booking into an error.
         }
     }
 

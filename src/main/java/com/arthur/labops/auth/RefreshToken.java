@@ -71,31 +71,11 @@ public class RefreshToken {
         this.revokeReason = reason;
     }
 
-    public Long getId() {
-        return id;
-    }
-
-    public PlatformUser getUser() {
-        return user;
-    }
-
-    public RefreshTokenFamily getFamily() {
-        return family;
-    }
-
-    public String getTokenHash() {
-        return tokenHash;
-    }
-
-    public Instant getExpiresAt() {
-        return expiresAt;
-    }
-
-    public Instant getRevokedAt() {
-        return revokedAt;
-    }
-
-    public RefreshTokenRevokeReason getRevokeReason() {
-        return revokeReason;
-    }
+    public Long getId() { return id; }
+    public PlatformUser getUser() { return user; }
+    public RefreshTokenFamily getFamily() { return family; }
+    public String getTokenHash() { return tokenHash; }
+    public Instant getExpiresAt() { return expiresAt; }
+    public Instant getRevokedAt() { return revokedAt; }
+    public RefreshTokenRevokeReason getRevokeReason() { return revokeReason; }
 }

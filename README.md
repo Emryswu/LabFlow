@@ -81,8 +81,8 @@
 
 ```text
 ReservationApplicationService.create
-└─ executeUser(userId)                          用户应用锁（配额）
-   └─ executeWindow(equipmentId, start, end)    设备按 UTC 日历日分片有序锁
+└─ withUserLock(userId)                         用户应用锁（配额）
+   └─ withSlotLocks(equipmentId, start, end)    设备按 UTC 日历日分片有序锁
       └─ @Transactional ReservationService.create
          ├─ PlatformUser FOR UPDATE
          ├─ 统计未关闭配额（PENDING/APPROVED/AWAITING_PAYMENT/PAID/REFUNDING）
