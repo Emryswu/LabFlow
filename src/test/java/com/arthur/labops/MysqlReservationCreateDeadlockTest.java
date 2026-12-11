@@ -29,9 +29,9 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.arthur.labops.MysqlCriticalConcurrencyRegressionTest.Gate;
 import com.arthur.labops.MysqlCriticalConcurrencyRegressionTest.QueryControl;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 /** Reproduce the empty-index gap collision seen during independent-device A/B warmup. */
 @Testcontainers(disabledWithoutDocker = true)

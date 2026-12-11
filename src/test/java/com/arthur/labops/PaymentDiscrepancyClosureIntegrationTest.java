@@ -29,7 +29,6 @@ import com.arthur.labops.payment.PaymentDispatchService;
 import com.arthur.labops.payment.PaymentIdempotency;
 import com.arthur.labops.payment.PaymentOrderRepository;
 import com.arthur.labops.payment.PaymentOrderStatus;
-import com.arthur.labops.payment.PaymentRequest;
 import com.arthur.labops.payment.PaymentRequestRepository;
 import com.arthur.labops.payment.PaymentRequestRetryJob;
 import com.arthur.labops.payment.PaymentRequestStatus;

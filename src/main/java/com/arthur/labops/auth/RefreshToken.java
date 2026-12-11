@@ -2,8 +2,6 @@ package com.arthur.labops.auth;
 
 import java.time.Instant;
 
-import com.arthur.labops.user.PlatformUser;
-
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -15,6 +13,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+
+import com.arthur.labops.user.PlatformUser;
 
 @Entity
 @Table(name = "refresh_tokens")

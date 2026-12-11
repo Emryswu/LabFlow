@@ -32,7 +32,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import com.arthur.labops.equipment.Equipment;
 import com.arthur.labops.equipment.EquipmentRepository;
 import com.arthur.labops.reservation.ReservationRepository;
-import com.arthur.labops.reservation.ReservationStatus;
 import com.arthur.labops.reservation.ReservationStatuses;
 import com.arthur.labops.reservation.expiry.ReservationExpiryCompensationJob;
 import com.arthur.labops.user.PlatformUserRepository;

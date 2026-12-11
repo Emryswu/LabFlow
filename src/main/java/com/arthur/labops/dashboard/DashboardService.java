@@ -8,6 +8,8 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
+import jakarta.persistence.criteria.Predicate;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,8 +30,6 @@ import com.arthur.labops.workorder.WorkOrderCategory;
 import com.arthur.labops.workorder.WorkOrderPriority;
 import com.arthur.labops.workorder.WorkOrderSpecifications;
 import com.arthur.labops.workorder.WorkOrderStatus;
-
-import jakarta.persistence.criteria.Predicate;
 
 @Service
 public class DashboardService {

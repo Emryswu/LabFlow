@@ -47,6 +47,7 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import com.arthur.labops.equipment.EquipmentRepository;
 import com.arthur.labops.payment.PaymentCallbackRequest;
 import com.arthur.labops.payment.PaymentCallbackResult;
 import com.arthur.labops.payment.PaymentCallbackService;
@@ -56,7 +57,6 @@ import com.arthur.labops.payment.PaymentOrderStatus;
 import com.arthur.labops.payment.PaymentService;
 import com.arthur.labops.payment.PaymentTransactionRepository;
 import com.arthur.labops.payment.PaymentTransactionType;
-import com.arthur.labops.equipment.EquipmentRepository;
 import com.arthur.labops.reservation.ReservationRepository;
 import com.arthur.labops.reservation.ReservationStatus;
 import com.arthur.labops.reservation.expiry.ReservationCompletionService;

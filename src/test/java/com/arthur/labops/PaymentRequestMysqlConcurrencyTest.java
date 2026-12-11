@@ -41,10 +41,10 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import com.arthur.labops.payment.*;
 import com.arthur.labops.equipment.EquipmentRepository;
-import com.arthur.labops.reservation.ReservationPaymentTimeoutService;
+import com.arthur.labops.payment.*;
 import com.arthur.labops.payment.channel.SimulatedPaymentChannel;
+import com.arthur.labops.reservation.ReservationPaymentTimeoutService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**

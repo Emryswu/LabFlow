@@ -10,8 +10,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.arthur.labops.common.BusinessException;
 import com.arthur.labops.audit.AuditLogService;
+import com.arthur.labops.common.BusinessException;
 import com.arthur.labops.reservation.Reservation;
 import com.arthur.labops.reservation.ReservationRepository;
 import com.arthur.labops.reservation.ReservationStatus;

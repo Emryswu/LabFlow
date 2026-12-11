@@ -10,10 +10,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.arthur.labops.audit.AuditLogService;
-import com.arthur.labops.payment.reconcile.PaymentDiscrepancyTicketService;
 import com.arthur.labops.common.BusinessException;
 import com.arthur.labops.equipment.EquipmentRepository;
 import com.arthur.labops.equipment.EquipmentStatusService;
+import com.arthur.labops.payment.reconcile.PaymentDiscrepancyTicketService;
 import com.arthur.labops.reservation.Reservation;
 import com.arthur.labops.reservation.ReservationRepository;
 import com.arthur.labops.reservation.ReservationStatus;

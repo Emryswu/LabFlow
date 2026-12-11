@@ -5,6 +5,8 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.function.Supplier;
 
+import jakarta.persistence.OptimisticLockException;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -19,8 +21,6 @@ import org.springframework.stereotype.Service;
 import com.arthur.labops.common.BusinessException;
 import com.arthur.labops.user.PlatformUser;
 import com.arthur.labops.user.PlatformUserRepository;
-
-import jakarta.persistence.OptimisticLockException;
 
 @Service
 public class AuthService {

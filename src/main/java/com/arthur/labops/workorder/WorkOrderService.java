@@ -7,19 +7,19 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import com.arthur.labops.audit.AuditLogService;
 import com.arthur.labops.common.BusinessException;
 import com.arthur.labops.equipment.Equipment;
 import com.arthur.labops.equipment.EquipmentRepository;
 import com.arthur.labops.equipment.EquipmentStatus;
 import com.arthur.labops.equipment.EquipmentStatusService;
-import com.arthur.labops.audit.AuditLogService;
 import com.arthur.labops.payment.PaymentIdempotency;
 import com.arthur.labops.payment.PaymentOrder;
 import com.arthur.labops.payment.PaymentOrderRepository;

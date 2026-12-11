@@ -1,11 +1,11 @@
 package com.arthur.labops.equipment;
 
-import jakarta.validation.constraints.NotBlank;
+import java.time.LocalDate;
+
 import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
-
-import java.time.LocalDate;
 
 public record CreateEquipmentRequest(
         @NotBlank @Size(max = 50) String code,
