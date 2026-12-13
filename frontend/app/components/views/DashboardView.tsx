@@ -1,9 +1,9 @@
 import { conflictSummary } from "../../lib/conflicts";
-import { deriveDashboardSlices } from "../../lib/dashboard";
+import { studentReservationCounts } from "../../lib/dashboard";
 import { indexById, roleLabels } from "../../lib/labels";
 import { dashboardCopy } from "../../lib/roles";
 import { type TrendSeries, weekOverWeek } from "../../lib/trends";
-import type { Equipment, ModalKind, PageData, Reservation, Stats, Trends, UserProfile, View, WorkOrder } from "../../lib/types";
+import type { DashboardQueues, Equipment, ModalKind, PageData, Reservation, Stats, Trends, UserProfile, View, WorkOrder } from "../../lib/types";
 import { Icon, type IconName } from "../icons";
 import { Empty, StatusBadge } from "../ui";
 import {
@@ -23,6 +23,9 @@ export function DashboardView({
   trends = null,
   reservations,
   pendingApprovals,
+  pendingApprovalsError,
+  queues,
+  queuesError,
   workorders,
   equipment,
   busy,
@@ -39,6 +42,9 @@ export function DashboardView({
   trends?: Trends | null;
   reservations: PageData<Reservation> | null;
   pendingApprovals: PageData<Reservation> | null;
+  pendingApprovalsError: string | null;
+  queues: DashboardQueues | null;
+  queuesError: string | null;
   workorders: PageData<WorkOrder> | null;
   equipment: PageData<Equipment> | null;
   busy: boolean;
@@ -57,7 +63,7 @@ export function DashboardView({
   const reservationList = reservations?.content ?? [];
   const workorderList = workorders?.content ?? [];
   const equipmentById = indexById(equipment?.content);
-  const slices = deriveDashboardSlices(reservationList, workorderList);
+  const studentCounts = studentReservationCounts(reservationList);
 
   const reservationRow = (item: Reservation, withDecision: boolean) => <ReservationRow
     key={item.id}
@@ -98,8 +104,8 @@ export function DashboardView({
 
     <section className="stat-grid" aria-label="角色指标">
       {user.role === "STUDENT" && <>
-        <StatCard icon="calendar" tone="orange" label="我的待审批" value={stats?.myReservationsPending ?? slices.myPending.length} unit="条" note="跟踪审批进度" trend={trend("reservationsCreated", "近7天提交")} onOpen={() => onViewChange("reservations")} />
-        <StatCard icon="clock" tone="amber" label="进行中预约" value={stats?.myReservationsActive ?? slices.myActiveReservations.length} unit="条" note="含待批、已批与待付/已付" trend={trend("reservationsScheduled", "近7天排期")} onOpen={() => onViewChange("reservations")} />
+        <StatCard icon="calendar" tone="orange" label="我的待审批" value={stats?.myReservationsPending ?? studentCounts.pending} unit="条" note="跟踪审批进度" trend={trend("reservationsCreated", "近7天提交")} onOpen={() => onViewChange("reservations")} />
+        <StatCard icon="clock" tone="amber" label="进行中预约" value={stats?.myReservationsActive ?? studentCounts.active} unit="条" note="含待批、已批与待付/已付" trend={trend("reservationsScheduled", "近7天排期")} onOpen={() => onViewChange("reservations")} />
         <StatCard icon="wrench" tone="coral" label="我的报修" value={stats?.myWorkOrdersTotal ?? workorders?.totalElements ?? workorderList.length} unit="条" note="故障进度可查" trend={trend("workOrdersCreated", "近7天报修")} onOpen={() => onViewChange("workorders")} />
         <StatCard icon="microscope" tone="green" label="可预约设备" value={stats?.equipmentAvailable ?? 0} unit="台" note={`共 ${stats?.equipmentTotal ?? 0} 台在册`} onOpen={() => onViewChange("equipment")} />
       </>}
@@ -110,10 +116,10 @@ export function DashboardView({
         <StatCard icon="wrench" tone="coral" label="故障动态" value={stats?.workOrdersOpen ?? 0} unit="条" note={`紧急 ${stats?.workOrdersUrgent ?? 0} 条`} trend={trend("workOrdersCreated", "近7天报修")} onOpen={() => onViewChange("workorders")} />
       </>}
       {user.role === "TECHNICIAN" && <>
-        <StatCard icon="inbox" tone="coral" label="待接单池" value={stats?.workOrdersClaimable ?? slices.claimPool.length} unit="条" note="可主动接单" trend={trend("workOrdersCreated", "近7天报修")} onOpen={() => onViewChange("workorders")} />
-        <StatCard icon="wrench" tone="amber" label="我的处理中" value={stats?.myWorkOrdersInProgress ?? slices.myInProgress.length} unit="条" note="派给自己的在办单" trend={trend("workOrdersResolved", "近7天解决")} onOpen={() => onViewChange("workorders")} />
+        <StatCard icon="inbox" tone="coral" label="待接单池" value={stats?.workOrdersClaimable ?? 0} unit="条" note="可主动接单" trend={trend("workOrdersCreated", "近7天报修")} onOpen={() => onViewChange("workorders")} />
+        <StatCard icon="wrench" tone="amber" label="我的处理中" value={stats?.myWorkOrdersInProgress ?? 0} unit="条" note="派给自己的在办单" trend={trend("workOrdersResolved", "近7天解决")} onOpen={() => onViewChange("workorders")} />
         <StatCard icon="microscope" tone="graphite" label="维护中设备" value={stats?.equipmentMaintenance ?? 0} unit="台" note={`共 ${stats?.equipmentTotal ?? 0} 台在册`} onOpen={() => onViewChange("equipment")} />
-        <StatCard icon="alert" tone="orange" label="紧急/高优" value={stats?.technicianPriorityWorkOrders ?? slices.urgentOrders.length} unit="条" note="优先恢复可用" onOpen={() => onViewChange("workorders")} />
+        <StatCard icon="alert" tone="orange" label="紧急/高优" value={stats?.technicianPriorityWorkOrders ?? 0} unit="条" note="优先恢复可用" onOpen={() => onViewChange("workorders")} />
       </>}
       {user.role === "ADMIN" && <>
         <StatCard icon="clipboard" tone="graphite" label="设备在册" value={stats?.equipmentTotal ?? 0} unit="台" note={`可预约 ${stats?.equipmentAvailable ?? 0} 台`} onOpen={() => onViewChange("equipment")} />
@@ -140,32 +146,33 @@ export function DashboardView({
       {(user.role === "TEACHER" || user.role === "ADMIN") && (
         <Panel icon="calendar" title="待审批预约" action="查看待审批" onAction={onOpenApprovals}>
           {pendingApprovals?.content.map((item) => reservationRow(item, true))}
-          {!pendingApprovals?.content.length && <Empty text={pendingApprovals ? "当前没有待审批预约，排期保持畅通" : "待审批队列尚未加载"} />}
+          <QueueNotice count={pendingApprovals?.content.length} error={pendingApprovalsError}
+            empty="当前没有待审批预约，排期保持畅通" />
         </Panel>
       )}
 
       {user.role === "TEACHER" && (
         <Panel icon="clock" title="近期排期" action="打开排期" onAction={() => onViewChange("reservations")}>
-          {slices.upcomingSchedule.map((item) => reservationRow(item, false))}
-          {!slices.upcomingSchedule.length && <Empty text="近期暂无占用排期" />}
+          {queues?.upcomingSchedule.map((item) => reservationRow(item, false))}
+          <QueueNotice count={queues?.upcomingSchedule.length} error={queuesError} empty="近期暂无排期" />
         </Panel>
       )}
 
       {user.role === "TECHNICIAN" && <>
         <Panel icon="inbox" title="待接单池" action="去接单" onAction={() => onViewChange("workorders")}>
-          {slices.claimPool.slice(0, 3).map(workorderRow)}
-          {!slices.claimPool.length && <Empty text="待接单池为空，暂无未分配故障" />}
+          {queues?.claimPool.map(workorderRow)}
+          <QueueNotice count={queues?.claimPool.length} error={queuesError} empty="待接单池为空，暂无未分配故障" />
         </Panel>
         <Panel icon="wrench" title="我的处理中工单" action="打开工单" onAction={() => onViewChange("workorders")}>
-          {slices.myInProgress.slice(0, 3).map(workorderRow)}
-          {!slices.myInProgress.length && <Empty text="你还没有处理中的工单，可从待接单池认领" />}
+          {queues?.myInProgress.map(workorderRow)}
+          <QueueNotice count={queues?.myInProgress.length} error={queuesError} empty="你还没有处理中的工单，可从待接单池认领" />
         </Panel>
       </>}
 
       {user.role === "ADMIN" && (
         <Panel icon="wrench" title="开放工单" action="全部工单" onAction={() => onViewChange("workorders")}>
-          {slices.openOrders.slice(0, 3).map(workorderRow)}
-          {!slices.openOrders.length && <Empty text="没有开放中的工单，设备运行平稳" />}
+          {queues?.openOrders.map(workorderRow)}
+          <QueueNotice count={queues?.openOrders.length} error={queuesError} empty="没有开放中的工单，设备运行平稳" />
         </Panel>
       )}
     </section>
@@ -203,6 +210,12 @@ export function DashboardView({
       <PromoCard stats={stats} />
     </section>
   </div>;
+}
+
+function QueueNotice({ count, error, empty }: { count?: number; error: string | null; empty: string }) {
+  if (error) return <p className="table-note" role="alert">{error}</p>;
+  if (count === undefined) return <Empty text="正在加载…" />;
+  return count === 0 ? <Empty text={empty} /> : null;
 }
 
 function QuickCard({ icon, title, hint, onClick }: { icon: IconName; title: string; hint: string; onClick: () => void }) {

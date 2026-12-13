@@ -21,7 +21,7 @@ public record ReservationResponse(
          */
         List<ReservationConflict> conflictsWith
 ) {
-    static ReservationResponse from(Reservation reservation) {
+    public static ReservationResponse from(Reservation reservation) {
         return from(reservation, List.of());
     }
 

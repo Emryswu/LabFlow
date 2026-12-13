@@ -20,7 +20,7 @@ public record WorkOrderResponse(
         WorkOrderCategory category,
         EquipmentStatus equipmentStatus
 ) {
-    static WorkOrderResponse from(FaultWorkOrder workOrder) {
+    public static WorkOrderResponse from(FaultWorkOrder workOrder) {
         return new WorkOrderResponse(
                 workOrder.getId(),
                 workOrder.getEquipment().getId(),

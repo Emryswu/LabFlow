@@ -30,6 +30,12 @@ export type Reservation = { id: number; equipmentId: number; requesterId: number
 export type PaymentOrder = { orderNo: string; reservationId: number; amountCents: number; paidCents: number; refundedCents: number; status: PaymentOrderStatus };
 export type WorkOrder = { id: number; equipmentId: number; equipmentStatus: Equipment["status"]; reporterId: number; reporterName: string; title: string; description: string; category: WorkOrderCategory; priority: WorkOrderPriority; status: WorkOrderStatus; assigneeId: number | null; createdAt: string; updatedAt: string; resolvedAt: string | null };
 export type AuditLog = { id: number; actorUsername: string; actorRole: AuditActorRole; action: string; targetType: AuditTargetType; targetId: number | null; details: string; createdAt: string };
+export type DashboardQueues = {
+  upcomingSchedule: Reservation[];
+  claimPool: WorkOrder[];
+  myInProgress: WorkOrder[];
+  openOrders: WorkOrder[];
+};
 export type Stats = {
   usersTotal: number;
   equipmentTotal: number;

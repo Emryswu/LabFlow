@@ -180,9 +180,13 @@ jobs:
           bad = [case.attrib.get("name") for case in cases
                  if any(case.find(tag) is not None for tag in ("skipped", "failure", "error"))]
           names = {case.get("name") for case in cases}
-          retirement_case = "retirementSeesStudentFaultCommittedWhileWaitingForEquipmentLock"
-          report_case = "secondFaultReportSeesWorkOrderCommittedWhileWaitingForEquipmentLock"
-          if len(cases) < 5 or not {retirement_case, report_case} <= names or bad or any(
+          required_cases = {
+              "retirementSeesStudentFaultCommittedWhileWaitingForEquipmentLock",
+              "secondFaultReportSeesWorkOrderCommittedWhileWaitingForEquipmentLock",
+              "cancellationPreservesInUseStatusCommittedWhileWaitingForEquipmentLock",
+              "manualCompletionPreservesMaintenanceCommittedWhileWaitingForEquipmentLock",
+          }
+          if len(cases) < 7 or not required_cases <= names or bad or any(
                   int(suite.get(tag, "0")) for tag in ("skipped", "failures", "errors")):
               raise SystemExit(f"MySQL 关键并发回归未完整通过：cases={len(cases)}, bad={bad}, totals={suite.attrib}")
           print(f"MySQL 关键并发回归已执行：{len(cases)} 项全部通过，无 skipped")

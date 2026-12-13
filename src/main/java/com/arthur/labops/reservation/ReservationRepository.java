@@ -2,9 +2,11 @@ package com.arthur.labops.reservation;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 
 import jakarta.persistence.LockModeType;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
@@ -84,6 +86,9 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
     java.util.List<Reservation> findByEquipmentIdAndStatusInForUpdate(
             @Param("equipmentId") Long equipmentId,
             @Param("statuses") Collection<ReservationStatus> statuses);
+
+    List<Reservation> findByStatusInAndEndTimeAfter(
+            Collection<ReservationStatus> statuses, Instant endBoundary, Pageable pageable);
 
     long countByRequesterIdAndStatus(Long requesterId, ReservationStatus status);
 

@@ -1,9 +1,8 @@
 import type { WeekChange, WeekOverWeek } from "./trends";
-import type { Equipment, Reservation, Stats, WorkOrder } from "./types";
+import type { Equipment, Reservation, Stats } from "./types";
 
 export type Tone = "orange" | "amber" | "coral" | "green" | "blue" | "graphite";
 
-const OPEN_WORK_ORDER = new Set(["SUBMITTED", "ASSIGNED", "IN_PROGRESS", "RESOLVED"]);
 const ACTIVE_RESERVATION = new Set(["PENDING", "APPROVED", "AWAITING_PAYMENT", "PAID"]);
 
 export const BAR_WIDTH = 6;
@@ -12,38 +11,11 @@ export const CHART_HEIGHT = 24;
 export const RING_RADIUS = 52;
 export const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-export type DashboardSlices = {
-  myPending: Reservation[];
-  myActiveReservations: Reservation[];
-  upcomingSchedule: Reservation[];
-  claimPool: WorkOrder[];
-  myInProgress: WorkOrder[];
-  urgentOrders: WorkOrder[];
-  openOrders: WorkOrder[];
-};
-
-export function deriveDashboardSlices(reservations: Reservation[], workorders: WorkOrder[]): DashboardSlices {
-  const myActiveReservations = reservations.filter((item) => ACTIVE_RESERVATION.has(item.status));
-  const upcomingSchedule = [...myActiveReservations]
-    .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
-    .slice(0, 4);
-  const claimPool = workorders.filter(
-    (item) => item.category === "FAULT" && item.status === "SUBMITTED" && item.equipmentStatus !== "RETIRED",
-  );
-  const myInProgress = workorders.filter(
-    (item) => item.status === "ASSIGNED" || item.status === "IN_PROGRESS" || item.status === "RESOLVED",
-  );
-  const urgentOrders = workorders.filter((item) => item.priority === "URGENT" || item.priority === "HIGH");
-  const openOrders = workorders.filter((item) => OPEN_WORK_ORDER.has(item.status));
-
+// Fallback for student stats only; dashboard work queues come from the server.
+export function studentReservationCounts(reservations: Reservation[]) {
   return {
-    myPending: reservations.filter((item) => item.status === "PENDING"),
-    myActiveReservations,
-    upcomingSchedule,
-    claimPool,
-    myInProgress,
-    urgentOrders,
-    openOrders,
+    pending: reservations.filter((item) => item.status === "PENDING").length,
+    active: reservations.filter((item) => ACTIVE_RESERVATION.has(item.status)).length,
   };
 }
 

@@ -7,6 +7,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.arthur.labops.audit.AuditLogService;
@@ -75,7 +76,7 @@ public class EquipmentService {
         return EquipmentResponse.from(saved);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public EquipmentResponse update(Long id, UpdateEquipmentRequest request) {
         PlatformUser actor = currentUserService.getRequiredUser();
         Equipment equipment = equipmentRepository.findByIdForUpdate(id)
@@ -100,7 +101,7 @@ public class EquipmentService {
         return EquipmentResponse.from(equipment);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public EquipmentResponse retire(Long id) {
         PlatformUser actor = currentUserService.getRequiredUser();
         Equipment equipment = equipmentRepository.findByIdForUpdate(id)
@@ -134,7 +135,7 @@ public class EquipmentService {
         return EquipmentResponse.from(equipment);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public EquipmentResponse restore(Long id) {
         PlatformUser actor = currentUserService.getRequiredUser();
         Equipment equipment = equipmentRepository.findByIdForUpdate(id)

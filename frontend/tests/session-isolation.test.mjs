@@ -24,6 +24,9 @@ test("session changes abort requests and clear every role-scoped dataset", async
     "setEquipmentPicker([])",
     "setDashboardReservations(null)",
     "setPendingApprovals(null)",
+    "setPendingApprovalsError(null)",
+    "setDashboardQueues(null)",
+    "setDashboardQueuesError(null)",
     "setDashboardWorkorders(null)",
     "setDashboardEquipment(null)",
     "setEquipmentCategories(null)",
@@ -43,7 +46,7 @@ test("session changes abort requests and clear every role-scoped dataset", async
 test("late page responses are gated by the current session generation", async () => {
   const source = await pageSource();
   const loadBlock = source.match(
-    /const load = useCallback\(async[\s\S]*?\n  \}, \[accessToken, canApprove, notify, loadTrends, refreshWeek, refreshNames\]\);/,
+    /const load = useCallback\(async[\s\S]*?\n  \}, \[accessToken, canApprove, hasDashboardQueues, notify, loadTrends, refreshWeek, refreshNames\]\);/,
   )?.[0];
 
   assert.ok(loadBlock, "load implementation not found");

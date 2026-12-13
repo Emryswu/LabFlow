@@ -196,6 +196,89 @@ class MysqlCriticalConcurrencyRegressionTest {
     }
 
     @Test
+    void cancellationPreservesInUseStatusCommittedWhileWaitingForEquipmentLock() throws Exception {
+        Long equipmentId = createFreeEquipment();
+        String student = bearer(mvc, mapper, "student", "student123");
+        String teacher = bearer(mvc, mapper, "teacher", "teacher123");
+        Long cancelledId = createReservation(equipmentId, Instant.now().plus(7, ChronoUnit.DAYS), student);
+        Long studentId = jdbc.queryForObject("select id from platform_users where username='student'", Long.class);
+        Instant now = Instant.now();
+        Long startedId = insertReservation(equipmentId, studentId, now.minus(10, ChronoUnit.MINUTES),
+                now.plus(50, ChronoUnit.MINUTES), "PENDING", now.plus(10, ChronoUnit.MINUTES));
+
+        whileWaitingForEquipment(equipmentId, "student",
+                () -> assertThat(decide(startedId, teacher).httpStatus()).isEqualTo(200),
+                () -> mvc.perform(patch("/api/reservations/{id}/cancel", cancelledId)
+                                .header(HttpHeaders.AUTHORIZATION, student))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.status").value("CANCELLED")));
+
+        assertThat(jdbc.queryForObject("select status from equipment where id=?", String.class, equipmentId))
+                .isEqualTo("IN_USE");
+    }
+
+    @Test
+    void manualCompletionPreservesMaintenanceCommittedWhileWaitingForEquipmentLock() throws Exception {
+        Long equipmentId = createFreeEquipment();
+        String teacher = bearer(mvc, mapper, "teacher", "teacher123");
+        Long studentId = jdbc.queryForObject("select id from platform_users where username='student'", Long.class);
+        Instant now = Instant.now();
+        // 报修不会取消已结束的已确认预约，随后手动完成仍会运行状态同步。
+        Long endedId = insertReservation(equipmentId, studentId, now.minus(3, ChronoUnit.HOURS),
+                now.minus(2, ChronoUnit.HOURS), "APPROVED", now.minus(4, ChronoUnit.HOURS));
+        String report = mapper.writeValueAsString(Map.of(
+                "equipmentId", equipmentId, "title", "Maintenance while completing reservation",
+                "description", "Teacher fault report immediately takes the equipment offline", "priority", "HIGH"));
+
+        whileWaitingForEquipment(equipmentId, "teacher",
+                () -> mvc.perform(post("/api/work-orders")
+                                .header(HttpHeaders.AUTHORIZATION, teacher)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(report))
+                        .andExpect(status().isCreated()),
+                () -> mvc.perform(patch("/api/reservations/{id}/complete", endedId)
+                                .header(HttpHeaders.AUTHORIZATION, teacher))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.status").value("COMPLETED")));
+
+        assertThat(jdbc.queryForObject("select status from equipment where id=?", String.class, equipmentId))
+                .isEqualTo("MAINTENANCE");
+    }
+
+    private void whileWaitingForEquipment(Long equipmentId, String waitingUser,
+                                          CheckedAction firstAction, CheckedAction secondAction) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        Gate firstOwnsEquipment = new Gate("findByIdForUpdate", equipmentId, true);
+        Gate secondHasReadUser = new Gate("findByUsername", waitingUser, false);
+        try {
+            Future<?> first = submit(pool, firstOwnsEquipment, () -> {
+                firstAction.run();
+                return null;
+            });
+            reached(firstOwnsEquipment);
+
+            Future<?> second = submit(pool, secondHasReadUser, () -> {
+                secondAction.run();
+                return null;
+            });
+            reached(secondHasReadUser);
+            assertLockWait(secondHasReadUser, second);
+
+            firstOwnsEquipment.release.countDown();
+            first.get(30, TimeUnit.SECONDS);
+            second.get(30, TimeUnit.SECONDS);
+        } finally {
+            firstOwnsEquipment.release.countDown();
+            stop(pool);
+        }
+    }
+
+    @FunctionalInterface
+    private interface CheckedAction {
+        void run() throws Exception;
+    }
+
+    @Test
     void retirementSeesStudentFaultCommittedWhileWaitingForEquipmentLock() throws Exception {
         Long equipmentId = createFreeEquipment();
         String student = bearer(mvc, mapper, "student", "student123");

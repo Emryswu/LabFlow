@@ -668,3 +668,78 @@ for (const [role, copy] of [
     assert.ok(dialog.textContent.includes("已支付预约的可退金额"));
   });
 }
+
+
+const emptyQueues = { upcomingSchedule: [], claimPool: [], myInProgress: [], openOrders: [] };
+const dashboardOrder = {
+  id: 1, equipmentId: 1, reporterId: 2, reporterName: "教师", title: "旧的相关工单",
+  description: "故障描述", category: "FAULT", priority: "LOW", equipmentStatus: "AVAILABLE",
+  assigneeId: null, updatedAt: reservation.createdAt, createdAt: reservation.createdAt,
+};
+const dashboardPanel = (root, title) =>
+  [...root.querySelectorAll(".dashboard-grid .panel")].find((panel) => panel.querySelector("h3")?.textContent === title);
+
+for (const [role, field, heading, matching, other] of [
+  ["TEACHER", "upcomingSchedule", "近期排期",
+    { ...reservation, purpose: "旧的相关预约", status: "APPROVED" }, { ...reservation, status: "REJECTED" }],
+  ["TECHNICIAN", "claimPool", "待接单池",
+    { ...dashboardOrder, status: "SUBMITTED" }, { ...dashboardOrder, status: "CLOSED" }],
+  ["TECHNICIAN", "myInProgress", "我的处理中工单",
+    { ...dashboardOrder, status: "IN_PROGRESS", assigneeId: 1 }, { ...dashboardOrder, status: "CLOSED" }],
+  ["ADMIN", "openOrders", "开放工单",
+    { ...dashboardOrder, status: "ASSIGNED" }, { ...dashboardOrder, status: "CLOSED" }],
+]) {
+  test(`dashboard: ${field} shows the thirteenth relevant row outside recent activity`, async (t) => {
+    const records = [...Array.from({ length: 12 }, (_, i) => ({ ...other, id: i + 2, title: "较新的无关工单" })), matching];
+    const calls = [];
+    const { container } = await mountWorkflow(t, { ...user, role }, async ({ pathname, searchParams }) => {
+      calls.push(pathname);
+      if (pathname === "/api/dashboard/stats") return {};
+      if (pathname === "/api/dashboard/trends") return null;
+      if (pathname === "/api/dashboard/queues") return { ...emptyQueues, [field]: [records.at(-1)] };
+      if (pathname === "/api/users/technicians") return [];
+      if (pathname === "/api/equipment") return page(equipment);
+      if (pathname === "/api/reservations" || pathname === "/api/work-orders") {
+        const isRelevantList = (field === "upcomingSchedule") === (pathname === "/api/reservations");
+        return fakePage(isRelevantList ? records : [], searchParams);
+      }
+      throw new Error(pathname);
+    });
+    const text = field === "upcomingSchedule" ? matching.purpose : matching.title;
+    await waitFor(() => dashboardPanel(container, heading)?.textContent.includes(text));
+    assert.equal(calls.filter((path) => path === "/api/dashboard/queues").length, 1);
+    assert.equal(dashboardPanel(container, heading).querySelectorAll(".row-item").length, 1);
+    const recent = dashboardPanel(container, "近期动态");
+    assert.ok(!recent.textContent.includes(text), "The work queue must be independent of recent activity");
+  });
+}
+
+test("the pending approvals panel reports a failure before the overview finishes and clears it on retry", async (t) => {
+  let releaseOverview;
+  const overview = new Promise((resolve) => { releaseOverview = resolve; });
+  let attempts = 0;
+  const { container, click } = await mountWorkflow(t, user, async ({ pathname, searchParams }) => {
+    if (pathname === "/api/dashboard/stats") return overview;
+    if (pathname === "/api/dashboard/trends") return null;
+    if (pathname === "/api/dashboard/queues") return { ...emptyQueues, upcomingSchedule: [reservation] };
+    if (pathname === "/api/equipment") return page(equipment);
+    if (pathname === "/api/work-orders") return page([]);
+    if (pathname === "/api/reservations") {
+      if (searchParams.get("status") === "PENDING") {
+        if (++attempts === 1) throw new Error("请求暂时失败");
+        return page([reservation]);
+      }
+      return page([]);
+    }
+    throw new Error(pathname);
+  });
+  const approvals = () => dashboardPanel(container, "待审批预约");
+  await waitFor(() => approvals()?.querySelector('[role="alert"]'));
+  assert.match(approvals().textContent, /待审批队列加载失败.*请求暂时失败/);
+  assert.ok(!approvals().textContent.includes("当前没有待审批预约"));
+  await waitFor(() => dashboardPanel(container, "近期排期")?.querySelector(".row-item"));
+  await click('[title="刷新数据"]');
+  await waitFor(() => approvals()?.querySelector(".decision button"));
+  assert.equal(approvals().querySelector('[role="alert"]'), null);
+  await act(async () => releaseOverview({ reservationsPending: 1 }));
+});
