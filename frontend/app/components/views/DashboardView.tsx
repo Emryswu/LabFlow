@@ -22,12 +22,14 @@ export function DashboardView({
   stats,
   trends = null,
   reservations,
+  pendingApprovals,
   workorders,
   equipment,
   busy,
   canApprove,
   onViewChange,
   onOpenCreate,
+  onOpenApprovals,
   onDecide,
   onRefresh,
 }: {
@@ -36,12 +38,14 @@ export function DashboardView({
   /** Optional: without it the cards just show their numbers. */
   trends?: Trends | null;
   reservations: PageData<Reservation> | null;
+  pendingApprovals: PageData<Reservation> | null;
   workorders: PageData<WorkOrder> | null;
   equipment: PageData<Equipment> | null;
   busy: boolean;
   canApprove: boolean;
   onViewChange: (view: View) => void;
   onOpenCreate: (kind: ModalKind) => void;
+  onOpenApprovals: () => void;
   onDecide: (id: number, decision: "APPROVED" | "REJECTED") => void;
   onRefresh: () => void;
 }) {
@@ -100,7 +104,7 @@ export function DashboardView({
         <StatCard icon="microscope" tone="green" label="可预约设备" value={stats?.equipmentAvailable ?? 0} unit="台" note={`共 ${stats?.equipmentTotal ?? 0} 台在册`} onOpen={() => onViewChange("equipment")} />
       </>}
       {user.role === "TEACHER" && <>
-        <StatCard icon="calendar" tone="orange" label="待审批预约" value={stats?.reservationsPending ?? slices.pendingApprovals.length} unit="条" note="优先处理申请" trend={trend("reservationsCreated", "近7天提交")} onOpen={() => onViewChange("reservations")} />
+        <StatCard icon="calendar" tone="orange" label="待审批预约" value={stats?.reservationsPending ?? pendingApprovals?.totalElements ?? 0} unit="条" note="优先处理申请" trend={trend("reservationsCreated", "近7天提交")} onOpen={onOpenApprovals} />
         <StatCard icon="clock" tone="amber" label="今日相关排期" value={stats?.reservationsToday ?? 0} unit="条" note={`已排期 ${stats?.reservationsApproved ?? 0} 条`} trend={trend("reservationsScheduled", "近7天排期")} onOpen={() => onViewChange("reservations")} />
         <StatCard icon="microscope" tone="green" label="可预约设备" value={stats?.equipmentAvailable ?? 0} unit="台" note={`维护中 ${stats?.equipmentMaintenance ?? 0} 台`} onOpen={() => onViewChange("equipment")} />
         <StatCard icon="wrench" tone="coral" label="故障动态" value={stats?.workOrdersOpen ?? 0} unit="条" note={`紧急 ${stats?.workOrdersUrgent ?? 0} 条`} trend={trend("workOrdersCreated", "近7天报修")} onOpen={() => onViewChange("workorders")} />
@@ -113,7 +117,7 @@ export function DashboardView({
       </>}
       {user.role === "ADMIN" && <>
         <StatCard icon="clipboard" tone="graphite" label="设备在册" value={stats?.equipmentTotal ?? 0} unit="台" note={`可预约 ${stats?.equipmentAvailable ?? 0} 台`} onOpen={() => onViewChange("equipment")} />
-        <StatCard icon="calendar" tone="orange" label="待审批预约" value={stats?.reservationsPending ?? 0} unit="条" note={`已排期 ${stats?.reservationsApproved ?? 0} 条`} trend={trend("reservationsCreated", "近7天提交")} onOpen={() => onViewChange("reservations")} />
+        <StatCard icon="calendar" tone="orange" label="待审批预约" value={stats?.reservationsPending ?? pendingApprovals?.totalElements ?? 0} unit="条" note={`已排期 ${stats?.reservationsApproved ?? 0} 条`} trend={trend("reservationsCreated", "近7天提交")} onOpen={onOpenApprovals} />
         <StatCard icon="wrench" tone="coral" label="开放工单" value={stats?.workOrdersOpen ?? 0} unit="条" note={`紧急 ${stats?.workOrdersUrgent ?? 0} 条`} trend={trend("workOrdersCreated", "近7天新建")} onOpen={() => onViewChange("workorders")} />
         <StatCard icon="receipt" tone="amber" label="待处理差账" value={stats?.paymentDiscrepanciesOpen ?? 0} unit="笔" note="对账自动生成，人工核对" trend={trend("paymentDiscrepanciesCreated", "近7天新增")} onOpen={() => onViewChange("workorders")} />
       </>}
@@ -134,9 +138,9 @@ export function DashboardView({
       </>}
 
       {(user.role === "TEACHER" || user.role === "ADMIN") && (
-        <Panel icon="calendar" title="待审批预约" action="全部预约" onAction={() => onViewChange("reservations")}>
-          {slices.pendingApprovals.slice(0, 3).map((item) => reservationRow(item, true))}
-          {!slices.pendingApprovals.length && <Empty text="当前没有待审批预约，排期保持畅通" />}
+        <Panel icon="calendar" title="待审批预约" action="查看待审批" onAction={onOpenApprovals}>
+          {pendingApprovals?.content.map((item) => reservationRow(item, true))}
+          {!pendingApprovals?.content.length && <Empty text={pendingApprovals ? "当前没有待审批预约，排期保持畅通" : "待审批队列尚未加载"} />}
         </Panel>
       )}
 
@@ -179,7 +183,7 @@ export function DashboardView({
             <QuickCard icon="list" title="我的预约" hint="查看进度与取消" onClick={() => onViewChange("reservations")} />
           </>}
           {user.role === "TEACHER" && <>
-            <QuickCard icon="calendar" title="去审批" hint="处理待审批预约队列" onClick={() => onViewChange("reservations")} />
+            <QuickCard icon="calendar" title="去审批" hint="处理待审批预约队列" onClick={onOpenApprovals} />
             <QuickCard icon="microscope" title="设备管理" hint="建档、筛选与退役" onClick={() => onViewChange("equipment")} />
             <QuickCard icon="box" title="设备入库" hint="录入实验室资产" onClick={() => onOpenCreate("equipment")} />
           </>}

@@ -15,7 +15,6 @@ export const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 export type DashboardSlices = {
   myPending: Reservation[];
   myActiveReservations: Reservation[];
-  pendingApprovals: Reservation[];
   upcomingSchedule: Reservation[];
   claimPool: WorkOrder[];
   myInProgress: WorkOrder[];
@@ -24,9 +23,7 @@ export type DashboardSlices = {
 };
 
 export function deriveDashboardSlices(reservations: Reservation[], workorders: WorkOrder[]): DashboardSlices {
-  const myPending = reservations.filter((item) => item.status === "PENDING");
   const myActiveReservations = reservations.filter((item) => ACTIVE_RESERVATION.has(item.status));
-  const pendingApprovals = myPending;
   const upcomingSchedule = [...myActiveReservations]
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
     .slice(0, 4);
@@ -40,9 +37,8 @@ export function deriveDashboardSlices(reservations: Reservation[], workorders: W
   const openOrders = workorders.filter((item) => OPEN_WORK_ORDER.has(item.status));
 
   return {
-    myPending,
+    myPending: reservations.filter((item) => item.status === "PENDING"),
     myActiveReservations,
-    pendingApprovals,
     upcomingSchedule,
     claimPool,
     myInProgress,

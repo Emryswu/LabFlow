@@ -252,7 +252,7 @@ test("openCreate aborts slow equipment lookup on session switch without opening 
         case "/api/reservations": return { content: [], page: 0, size: 12, totalElements: 0, totalPages: 0 };
         case "/api/work-orders": return { content: [], page: 0, size: 12, totalElements: 0, totalPages: 0 };
         case "/api/equipment":
-          if (!url.searchParams.has("sort")) {
+          if (url.searchParams.getAll("sort").includes("id,asc")) {
             createSignal = init?.signal;
             return equipmentPromise;
           }

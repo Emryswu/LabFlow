@@ -53,13 +53,35 @@ export function fetchEquipmentBundle(token: string, filter: EquipmentFilter, sig
   ]);
 }
 
-export function fetchReservationBundle(token: string, status: string, signal: AbortSignal) {
-  const query = new URLSearchParams({ size: "30", sort: "createdAt,desc" });
+export type ListQuery = { status: string; page: number };
+
+export async function fetchStatusPage<T>(
+  path: "/api/reservations" | "/api/work-orders", token: string, { status, page }: ListQuery, signal: AbortSignal,
+): Promise<PageData<T>> {
+  const query = new URLSearchParams({ size: "30", page: String(page), sort: "createdAt,desc" });
+  query.append("sort", "id,desc");
   if (status) query.set("status", status);
-  return Promise.all([
-    api<PageData<Reservation>>(`/api/reservations?${query}`, token, { signal }),
-    loadSchedule(token, signal),
-  ]);
+  const fetchPage = () => api<PageData<T>>(`${path}?${query}`, token, { signal });
+  const data = await fetchPage();
+  // A mutation or another operator can remove the final page while this filter is active.
+  const last = Math.max(0, data.totalPages - 1);
+  if (page <= last) return data;
+  query.set("page", String(last));
+  return fetchPage();
+}
+
+// Creation forms must be able to select any permitted device, regardless of catalog filters.
+export async function fetchEquipmentPicker(token: string, signal: AbortSignal): Promise<Equipment[]> {
+  const query = new URLSearchParams({ size: "100", sort: "name,asc" });
+  query.append("sort", "id,asc");
+  const fetchPage = () => api<PageData<Equipment>>(`/api/equipment?${query}`, token, { signal });
+  const first = await fetchPage();
+  const options = [...first.content];
+  for (let i = 1; i < first.totalPages; i++) {
+    query.set("page", String(i));
+    options.push(...(await fetchPage()).content);
+  }
+  return options;
 }
 
 export function fetchAuditPage(token: string, filter: AuditFilter, page: number, signal: AbortSignal) {
