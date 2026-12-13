@@ -56,7 +56,7 @@ class PaymentRequestTest {
 
         // 从 PENDING 开始：消耗 1 次尝试，并把 channelAttempt 推进到 1。
         assertThat(request.reopenAfterChannelRejection(oversized, NOW)).isTrue();
-        assertThat(request.getStatus()).isEqualTo(PaymentRequestStatus.FAILED);
+        assertThat(request.getStatus()).isEqualTo(PaymentRequestStatus.PENDING);
         assertThat(request.getAttempts()).isEqualTo(1);
         assertThat(request.getChannelAttempt()).isEqualTo(1);
         assertThat(request.channelKey()).isEqualTo("LF00000002:REF:CANCEL#1");
@@ -73,5 +73,19 @@ class PaymentRequestTest {
 
         // 终态不能被重新打开。
         assertThat(request.reopenAfterChannelRejection("late", NOW)).isFalse();
+    }
+
+    @Test
+    void consecutiveSynchronousRejectionsEachConsumeASeparateAttempt() {
+        PaymentRequest request = new PaymentRequest(
+                "LF00000003", "LF00000003:PAY", PaymentTransactionType.PAYMENT, 5_000L);
+        for (int attempt = 1; attempt <= PaymentRequest.MAX_ATTEMPTS; attempt++) {
+            String rejectedKey = request.channelKey();
+            boolean willRetry = request.reopenAfterChannelRejection("rejected", NOW);
+            assertThat(request.getAttempts()).isEqualTo(attempt);
+            assertThat(request.matchesChannelKey(rejectedKey)).isFalse();
+            assertThat(willRetry).isEqualTo(attempt < PaymentRequest.MAX_ATTEMPTS);
+        }
+        assertThat(request.getStatus()).isEqualTo(PaymentRequestStatus.ABANDONED);
     }
 }

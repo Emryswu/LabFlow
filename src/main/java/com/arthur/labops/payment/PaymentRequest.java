@@ -33,6 +33,12 @@ public class PaymentRequest {
     private static final Duration BASE_BACKOFF = Duration.ofSeconds(5);
     private static final Duration MAX_BACKOFF = Duration.ofMinutes(10);
 
+    enum Applicability {
+        OWED,
+        SPENT,
+        DRIFTED
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -120,6 +126,23 @@ public class PaymentRequest {
     public String getLastError() { return lastError; }
     public Instant getNextAttemptAt() { return nextAttemptAt; }
 
+    Applicability applicabilityTo(PaymentOrder order) {
+        if (order == null) {
+            return Applicability.SPENT;
+        }
+        if (type == PaymentTransactionType.REFUND) {
+            long refundable = order.refundableCents();
+            if (refundable <= 0) {
+                return Applicability.SPENT;
+            }
+            return amountCents <= refundable ? Applicability.OWED : Applicability.DRIFTED;
+        }
+        if (order.getStatus() != PaymentOrderStatus.AWAITING_PAYMENT) {
+            return Applicability.SPENT;
+        }
+        return order.acceptsPayment(amountCents) ? Applicability.OWED : Applicability.DRIFTED;
+    }
+
     /** 不管什么原因，这条请求都不会再发送了。 */
     public boolean isSettled() {
         return status == PaymentRequestStatus.SENT
@@ -164,7 +187,17 @@ public class PaymentRequest {
             this.attempts += 1;
         }
         this.channelAttempt += 1;
-        return !recordFailureState(reason, now, false);
+        this.lastError = truncateError(reason);
+        this.updatedAt = now;
+        if (attempts >= MAX_ATTEMPTS) {
+            this.status = PaymentRequestStatus.ABANDONED;
+            return false;
+        }
+        // 新渠道 key 还没尝试。若它也同步被拒绝，旧 key 的发送结果会被丢弃，
+        // 因此必须由这次回调把尝试计入预算。
+        this.status = PaymentRequestStatus.PENDING;
+        this.nextAttemptAt = now;
+        return true;
     }
 
     public void markSent() {
@@ -181,10 +214,6 @@ public class PaymentRequest {
 
     boolean markFailed(String error, Instant now) {
         this.attempts += 1;
-        return recordFailureState(error, now, true);
-    }
-
-    private boolean recordFailureState(String error, Instant now, boolean applyBackoff) {
         this.lastError = truncateError(error);
         this.updatedAt = now;
         if (attempts >= MAX_ATTEMPTS) {
@@ -192,14 +221,10 @@ public class PaymentRequest {
             return true;
         }
         this.status = PaymentRequestStatus.FAILED;
-        if (applyBackoff) {
-            long backoffMillis = Math.min(
-                    MAX_BACKOFF.toMillis(),
-                    BASE_BACKOFF.toMillis() * (1L << Math.min(attempts - 1, MAX_BACKOFF_SHIFT)));
-            this.nextAttemptAt = now.plusMillis(backoffMillis);
-        } else {
-            this.nextAttemptAt = now;
-        }
+        long backoffMillis = Math.min(
+                MAX_BACKOFF.toMillis(),
+                BASE_BACKOFF.toMillis() * (1L << Math.min(attempts - 1, MAX_BACKOFF_SHIFT)));
+        this.nextAttemptAt = now.plusMillis(backoffMillis);
         return false;
     }
 

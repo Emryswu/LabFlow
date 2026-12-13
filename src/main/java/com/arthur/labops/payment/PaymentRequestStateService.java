@@ -1,8 +1,13 @@
 package com.arthur.labops.payment;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+
+import com.arthur.labops.equipment.EquipmentRepository;
+import com.arthur.labops.payment.PaymentRequest.Applicability;
+import com.arthur.labops.payment.reconcile.PaymentDiscrepancyTicketService;
 
 /**
  * 在一个新事务里写入一次出站发送尝试的结果。
@@ -19,9 +24,18 @@ import org.springframework.transaction.annotation.Transactional;
 public class PaymentRequestStateService {
 
     private final PaymentRequestRepository requestRepository;
+    private final PaymentOrderRepository orderRepository;
+    private final EquipmentRepository equipmentRepository;
+    private final PaymentDiscrepancyTicketService ticketService;
 
-    public PaymentRequestStateService(PaymentRequestRepository requestRepository) {
+    public PaymentRequestStateService(PaymentRequestRepository requestRepository,
+                                      PaymentOrderRepository orderRepository,
+                                      EquipmentRepository equipmentRepository,
+                                      PaymentDiscrepancyTicketService ticketService) {
         this.requestRepository = requestRepository;
+        this.orderRepository = orderRepository;
+        this.equipmentRepository = equipmentRepository;
+        this.ticketService = ticketService;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -40,6 +54,27 @@ public class PaymentRequestStateService {
         return requestRepository.findByIdempotencyKeyForUpdate(idempotencyKey)
                 .map(PaymentRequest::markObsolete)
                 .orElse(false);
+    }
+
+    /**
+     * 作废和差账工单必须一起提交。先锁设备再锁订单和出站请求，与回调顺序一致，
+     * 也使工单插入时的设备外键检查不会阻塞在另一个事务上。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    public void stopAfterAmountDrift(PaymentRequest attempted) {
+        var routing = orderRepository.findRoutingByOrderNo(attempted.getOrderNo()).orElseThrow();
+        equipmentRepository.findByIdForUpdate(routing.getEquipmentId()).orElseThrow();
+        PaymentOrder order = orderRepository.findByOrderNoForUpdate(attempted.getOrderNo()).orElseThrow();
+        PaymentRequest request = requestRepository.findByIdempotencyKeyForUpdate(attempted.getIdempotencyKey())
+                .orElseThrow();
+        Applicability applicability = request.applicabilityTo(order);
+        if (applicability == Applicability.OWED || !request.markObsolete()) {
+            return;
+        }
+        if (applicability == Applicability.DRIFTED) {
+            ticketService.raiseOutboundHaltedTicketInCurrentTransaction(request,
+                    "金额已变化，请求所记金额 " + request.getAmountCents() + " 分不再与订单当前状态相符");
+        }
     }
 
     /** @return 这次失败用尽了重试预算时返回该请求，否则返回 null */

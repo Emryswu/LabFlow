@@ -1,6 +1,7 @@
 package com.arthur.labops;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -14,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.arthur.labops.payment.PaymentController;
@@ -30,6 +32,7 @@ import com.arthur.labops.payment.channel.ChannelEntryType;
 import com.arthur.labops.payment.channel.SimulatedPaymentChannel;
 import com.arthur.labops.reservation.ReservationRepository;
 import com.arthur.labops.reservation.ReservationStatus;
+import com.arthur.labops.user.SystemAccountInitializer;
 import com.arthur.labops.workorder.FaultWorkOrderRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -79,6 +82,9 @@ class PaymentAmountInvariantsIntegrationTest {
 
     @Autowired
     private PaymentProperties paymentProperties;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     private PaymentScenario scenario;
 
@@ -193,6 +199,22 @@ class PaymentAmountInvariantsIntegrationTest {
         Await.until("the out-of-band partial refund to be recorded", () ->
                 orderRepository.findByOrderNo(orderNo).orElseThrow().getRefundedCents() == 2_000L);
 
+        // 暂时隐藏工单的系统报告人来令真实写入失败。作废状态必须随同回滚，
+        // 否则后续补偿扫描会永远找不到这条请求。
+        String systemReporter = SystemAccountInitializer.SYSTEM_USERNAME;
+        String hiddenReporter = "system-hidden-for-amount-test";
+        assertThat(jdbc.update("update platform_users set username=? where username=?",
+                hiddenReporter, systemReporter)).isOne();
+        try {
+            assertThatThrownBy(() -> dispatchService.attempt(refundKey))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("系统账号缺失");
+            assertThat(requestRepository.findByIdempotencyKey(refundKey).orElseThrow().getStatus())
+                    .isEqualTo(PaymentRequestStatus.FAILED);
+            assertThat(workOrderRepository.existsByDiscrepancyKey("outbound|" + refundKey)).isFalse();
+        } finally {
+            jdbc.update("update platform_users set username=? where username=?", systemReporter, hiddenReporter);
+        }
+
         dispatchService.attempt(refundKey);
         Await.settle();
 
@@ -213,6 +235,31 @@ class PaymentAmountInvariantsIntegrationTest {
         assertThat(workOrderRepository.existsByDiscrepancyKey("outbound|" + refundKey))
                 .as("the platform cannot decide on its own whether the operator's refund replaced ours")
                 .isTrue();
+    }
+
+    @Test
+    void consecutiveSynchronousRejectionsExhaustTheRetryBudgetWithoutCharging() throws Exception {
+        Long equipmentId = scenario.createPricedEquipment("AMT-REJECT", HOURLY_PRICE_CENTS);
+        Long reservationId = scenario.createReservation(equipmentId, 1);
+        scenario.approve(reservationId);
+        String orderNo = PaymentService.orderNoFor(reservationId);
+        String key = PaymentIdempotency.payment(orderNo);
+
+        // 若第九次被发出，它会成功扣款；上限以内每次都在发送线程同步被拒。
+        channel.rejectNextOutboundFinal(8);
+        assertThat(scenario.payViaApi(orderNo, "student", "student123")).isEqualTo(200);
+
+        Await.until("all eight synchronous rejections to exhaust the retry budget", () ->
+                requestRepository.findByIdempotencyKey(key)
+                        .filter(request -> request.getStatus() == PaymentRequestStatus.ABANDONED)
+                        .isPresent());
+        var request = requestRepository.findByIdempotencyKey(key).orElseThrow();
+        assertThat(request.getAttempts()).isEqualTo(8);
+        assertThat(request.getChannelAttempt()).isEqualTo(8);
+        assertThat(workOrderRepository.existsByDiscrepancyKey("outbound|" + key)).isTrue();
+        dispatchService.attempt(key);
+        assertThat(channel.ledger()).noneMatch(entry -> entry.orderNo().equals(orderNo));
+        assertThat(orderRepository.findByOrderNo(orderNo).orElseThrow().getPaidCents()).isZero();
     }
 
     private org.springframework.test.web.servlet.ResultActions postCallback(
