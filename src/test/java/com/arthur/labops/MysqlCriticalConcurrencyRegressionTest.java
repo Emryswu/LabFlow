@@ -237,6 +237,47 @@ class MysqlCriticalConcurrencyRegressionTest {
     }
 
     @Test
+    void secondFaultReportSeesWorkOrderCommittedWhileWaitingForEquipmentLock() throws Exception {
+        Long equipmentId = createFreeEquipment();
+        String student = bearer(mvc, mapper, "student", "student123");
+        String report = mapper.writeValueAsString(Map.of(
+                "equipmentId", equipmentId, "title", "Concurrent MySQL fault report",
+                "description", "Both reports target the same available equipment", "priority", "HIGH"));
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        Gate firstOwnsEquipment = new Gate("findByIdForUpdate", equipmentId, true);
+        Gate secondHasOldSnapshot = new Gate("findByUsername", "student", false);
+        try {
+            Future<MvcResult> first = submit(pool, firstOwnsEquipment, () -> mvc.perform(post("/api/work-orders")
+                            .header(HttpHeaders.AUTHORIZATION, student)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(report))
+                    .andExpect(status().isCreated()).andReturn());
+            reached(firstOwnsEquipment);
+
+            Future<MvcResult> second = submit(pool, secondHasOldSnapshot, () -> mvc.perform(post("/api/work-orders")
+                            .header(HttpHeaders.AUTHORIZATION, student)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(report))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("ACTIVE_WORK_ORDER_EXISTS")).andReturn());
+            reached(secondHasOldSnapshot);
+            assertLockWait(secondHasOldSnapshot, second);
+
+            firstOwnsEquipment.release.countDown();
+            first.get(30, TimeUnit.SECONDS);
+            second.get(30, TimeUnit.SECONDS);
+        } finally {
+            firstOwnsEquipment.release.countDown();
+            stop(pool);
+        }
+
+        assertThat(jdbc.queryForObject(
+                "select count(*) from fault_work_orders where equipment_id=? and category='FAULT'",
+                Long.class, equipmentId)).isEqualTo(1L);
+    }
+
+    @Test
     void identicalSuccessfulCallbacksAreAllAcknowledgedAndFoldMoneyOnce() throws Exception {
         Long equipmentId = paymentScenario.createPricedEquipment("MYSQL-CB", HOURLY_PRICE_CENTS);
         Long reservationId = paymentScenario.createReservation(equipmentId, 1);

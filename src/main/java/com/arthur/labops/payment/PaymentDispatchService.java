@@ -6,6 +6,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.arthur.labops.payment.PaymentRequest.Applicability;
 import com.arthur.labops.payment.channel.SimulatedPaymentChannel;
 import com.arthur.labops.payment.reconcile.PaymentDiscrepancyTicketService;
 
@@ -14,12 +15,6 @@ import com.arthur.labops.payment.reconcile.PaymentDiscrepancyTicketService;
 public class PaymentDispatchService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentDispatchService.class);
-
-    private enum Applicability {
-        OWED,
-        SPENT,
-        DRIFTED
-    }
 
     private final PaymentRequestRepository requestRepository;
     private final PaymentOrderRepository orderRepository;
@@ -52,24 +47,6 @@ public class PaymentDispatchService {
     @Transactional(readOnly = true)
     public boolean hasIntent(String idempotencyKey) {
         return requestRepository.findByIdempotencyKey(idempotencyKey).isPresent();
-    }
-
-    private Applicability applicability(PaymentRequest request) {
-        PaymentOrder order = orderRepository.findByOrderNo(request.getOrderNo()).orElse(null);
-        if (order == null) {
-            return Applicability.SPENT;
-        }
-        if (request.getType() == PaymentTransactionType.REFUND) {
-            long refundable = order.refundableCents();
-            if (refundable <= 0) {
-                return Applicability.SPENT;
-            }
-            return request.getAmountCents() <= refundable ? Applicability.OWED : Applicability.DRIFTED;
-        }
-        if (order.getStatus() != PaymentOrderStatus.AWAITING_PAYMENT) {
-            return Applicability.SPENT;
-        }
-        return order.acceptsPayment(request.getAmountCents()) ? Applicability.OWED : Applicability.DRIFTED;
     }
 
     /**
@@ -113,14 +90,15 @@ public class PaymentDispatchService {
         if (request == null || request.isSettled()) {
             return;
         }
-        Applicability applicability = applicability(request);
+        PaymentOrder order = orderRepository.findByOrderNo(request.getOrderNo()).orElse(null);
+        Applicability applicability = request.applicabilityTo(order);
         if (applicability != Applicability.OWED) {
             log.info("Outbound payment request no longer applies key={} type={} orderNo={} verdict={}",
                     idempotencyKey, request.getType(), request.getOrderNo(), applicability);
-            stateService.markObsolete(idempotencyKey);
             if (applicability == Applicability.DRIFTED) {
-                ticketService.raiseOutboundHaltedTicket(request,
-                        "金额已变化，请求所记金额 " + request.getAmountCents() + " 分不再与订单当前状态相符");
+                stateService.stopAfterAmountDrift(request);
+            } else {
+                stateService.markObsolete(idempotencyKey);
             }
             return;
         }

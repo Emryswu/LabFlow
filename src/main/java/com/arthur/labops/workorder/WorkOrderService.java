@@ -8,6 +8,7 @@ import java.util.Set;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.arthur.labops.audit.AuditLogService;
@@ -77,7 +78,9 @@ public class WorkOrderService {
 
     // ---------------------------------------------------------------- 报修
 
-    @Transactional
+    // 先查操作人再等设备锁。READ_COMMITTED 让锁后的报修检查读到前一个事务，
+    // 无需为不存在的工单再加范围锁。
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public WorkOrderResponse create(CreateWorkOrderRequest request) {
         PlatformUser reporter = currentUserService.getRequiredUser();
         Equipment equipment = lockReportableEquipment(request.equipmentId());

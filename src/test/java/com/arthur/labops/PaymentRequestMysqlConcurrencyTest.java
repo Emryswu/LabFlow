@@ -319,7 +319,7 @@ class PaymentRequestMysqlConcurrencyTest {
         PaymentRequest result = current();
         assertThat(result.getChannelAttempt()).isEqualTo(1);
         assertThat(result.channelKey()).isEqualTo(key + "#1");
-        assertThat(result.getStatus()).isEqualTo(PaymentRequestStatus.FAILED);
+        assertThat(result.getStatus()).isEqualTo(PaymentRequestStatus.PENDING);
         assertThat(result.getAttempts()).isEqualTo(1);
         assertThat(result.getLastError()).startsWith("渠道回调状态 FAILED，交易号 " + channelTransactionPrefix);
         assertThat(result.getNextAttemptAt()).isBeforeOrEqualTo(Instant.now());
