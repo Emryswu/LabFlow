@@ -57,6 +57,4 @@ public interface FaultWorkOrderRepository
 
     long countByReporterIdAndCategory(Long reporterId, WorkOrderCategory category);
 
-    long countByAssigneeIdAndCategoryAndStatusIn(
-            Long assigneeId, WorkOrderCategory category, Collection<WorkOrderStatus> statuses);
 }

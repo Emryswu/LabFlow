@@ -15,7 +15,7 @@ import { emptyEquipmentFilter, emptyEquipmentForm, emptyReservationForm, emptyWo
 import { errorMessage } from "./lib/labels";
 import { EQUIPMENT_LOOKUP, fetchAuditPage, fetchEquipmentBundle, fetchEquipmentPicker, fetchStatusPage, type ListQuery, loadSchedule, LOOKUP_FAILED, settle } from "./lib/queries";
 import { isViewAllowed } from "./lib/roles";
-import type { AuditLog, Equipment, EquipmentFilter, EquipmentForm, ModalKind, PageData, PaymentOrder, Reservation, ReservationForm, Stats, Technician, Trends, UserProfile, View, WorkOrder, WorkOrderForm, WorkOrderStatus } from "./lib/types";
+import type { AuditLog, DashboardQueues, Equipment, EquipmentFilter, EquipmentForm, ModalKind, PageData, PaymentOrder, Reservation, ReservationForm, Stats, Technician, Trends, UserProfile, View, WorkOrder, WorkOrderForm, WorkOrderStatus } from "./lib/types";
 import { useToast } from "./lib/useToast";
 
 export default function Home() {
@@ -40,6 +40,9 @@ export default function Home() {
   const [reservations, setReservations] = useState<PageData<Reservation> | null>(null);
   const [dashboardReservations, setDashboardReservations] = useState<PageData<Reservation> | null>(null);
   const [pendingApprovals, setPendingApprovals] = useState<PageData<Reservation> | null>(null);
+  const [pendingApprovalsError, setPendingApprovalsError] = useState<string | null>(null);
+  const [dashboardQueues, setDashboardQueues] = useState<DashboardQueues | null>(null);
+  const [dashboardQueuesError, setDashboardQueuesError] = useState<string | null>(null);
   const [dashboardWorkorders, setDashboardWorkorders] = useState<PageData<WorkOrder> | null>(null);
   const [scheduleReservations, setScheduleReservations] = useState<Reservation[] | null>(null);
   const [workorders, setWorkorders] = useState<PageData<WorkOrder> | null>(null);
@@ -73,6 +76,7 @@ export default function Home() {
   const activeSessionRequests = useRef(new Set<AbortController>());
   const activeView = useMemo<View>(() => user && isViewAllowed(user.role, view) ? view : "dashboard", [user, view]);
   const canApprove = user?.role === "ADMIN" || user?.role === "TEACHER";
+  const hasDashboardQueues = canApprove || user?.role === "TECHNICIAN";
 
   function navigate(next: View) {
     if (visibleView.current !== next) pickerRequest.current?.abort();
@@ -117,6 +121,9 @@ export default function Home() {
     setEquipmentPicker([]);
     setDashboardReservations(null);
     setPendingApprovals(null);
+    setPendingApprovalsError(null);
+    setDashboardQueues(null);
+    setDashboardQueuesError(null);
     setDashboardWorkorders(null);
     setEquipmentCategories(null);
     setReservations(null);
@@ -209,22 +216,39 @@ export default function Home() {
         void loadTrends(token);
         // Only used to show equipment names and category icons next to reservations / work orders.
         const lookup = settle(api<PageData<Equipment>>(EQUIPMENT_LOOKUP, token, { signal: controller.signal }));
+        setPendingApprovalsError(null);
+        setDashboardQueuesError(null);
         const approvals = canApprove
-          ? api<PageData<Reservation>>("/api/reservations?status=PENDING&size=3&sort=startTime,asc&sort=id,asc", token, { signal: controller.signal }).catch(() => null)
-          : Promise.resolve(null);
-        const [statsData, reservationData, workorderData] = await Promise.all([
+          ? api<PageData<Reservation>>("/api/reservations?status=PENDING&size=3&sort=startTime,asc&sort=id,asc", token, { signal: controller.signal })
+            .then((data) => { if (isCurrentSessionRequest()) setPendingApprovals(data); })
+            .catch((error) => {
+              if (!isCurrentSessionRequest()) return;
+              setPendingApprovals(null);
+              setPendingApprovalsError(`待审批队列加载失败：${errorMessage(error, "请刷新后重试")}`);
+            })
+          : null;
+        const queues = hasDashboardQueues
+          ? api<DashboardQueues>("/api/dashboard/queues", token, { signal: controller.signal })
+            .then((data) => { if (isCurrentSessionRequest()) setDashboardQueues(data); })
+            .catch((error) => {
+              if (!isCurrentSessionRequest()) return;
+              setDashboardQueues(null);
+              setDashboardQueuesError(`看板队列加载失败：${errorMessage(error, "请刷新后重试")}`);
+            })
+          : null;
+        const overview = Promise.all([
           api<Stats>("/api/dashboard/stats", token, { signal: controller.signal }),
           api<PageData<Reservation>>("/api/reservations?size=12&sort=createdAt,desc", token, { signal: controller.signal }),
           api<PageData<WorkOrder>>("/api/work-orders?size=12&sort=createdAt,desc", token, { signal: controller.signal }),
-        ]);
-        if (!isCurrentSessionRequest()) return;
-        setStats(statsData);
-        setDashboardReservations(reservationData);
-        setDashboardWorkorders(workorderData);
-        await Promise.all([
-          applyLookup(lookup, setDashboardEquipment),
-          approvals.then((data) => { if (isCurrentSessionRequest()) setPendingApprovals(data); }),
-        ]);
+        ]).then(([statsData, reservationData, workorderData]) => {
+          if (!isCurrentSessionRequest()) return;
+          setStats(statsData);
+          setDashboardReservations(reservationData);
+          setDashboardWorkorders(workorderData);
+        }).catch((error) => {
+          if (isCurrentSessionRequest()) notify(errorMessage(error, "加载失败"), true);
+        });
+        await Promise.all([overview, applyLookup(lookup, setDashboardEquipment), approvals, queues]);
       } else if (target === "equipment") {
         const requestSequence = ++equipmentRequestSequence.current;
         const filter = appliedEquipmentFilter.current;
@@ -264,7 +288,7 @@ export default function Home() {
       if (isCurrentSessionRequest()) setPageLoading(false);
       if (pageRequest.current === controller) pageRequest.current = null;
     }
-  }, [accessToken, canApprove, notify, loadTrends, refreshWeek, refreshNames]);
+  }, [accessToken, canApprove, hasDashboardQueues, notify, loadTrends, refreshWeek, refreshNames]);
 
   // Keep React accessToken in sync when api() silently refreshes the HttpOnly-cookie session.
   // This is the single place that resets user-scoped state on logout or a principal change.
@@ -496,7 +520,7 @@ export default function Home() {
       {/* The dashboard and audit heroes carry their own titles. */}
       {activeView !== "dashboard" && activeView !== "audit" && <WorkspaceHeader user={user} view={activeView} onRefresh={() => void load(activeView)} />}
       {pageLoading && <div className="loading-bar"><span></span></div>}
-      {activeView === "dashboard" && <DashboardView user={user} stats={stats} trends={trends} reservations={dashboardReservations} pendingApprovals={pendingApprovals} workorders={dashboardWorkorders} equipment={dashboardEquipment} busy={busy} canApprove={canApprove} onViewChange={navigate} onOpenApprovals={openApprovals} onOpenCreate={(kind) => void openCreate(kind)} onDecide={(id, decision) => void decideReservation(id, decision)} onRefresh={() => void load("dashboard")} />}
+      {activeView === "dashboard" && <DashboardView user={user} stats={stats} trends={trends} reservations={dashboardReservations} pendingApprovals={pendingApprovals} pendingApprovalsError={pendingApprovalsError} queues={dashboardQueues} queuesError={dashboardQueuesError} workorders={dashboardWorkorders} equipment={dashboardEquipment} busy={busy} canApprove={canApprove} onViewChange={navigate} onOpenApprovals={openApprovals} onOpenCreate={(kind) => void openCreate(kind)} onDecide={(id, decision) => void decideReservation(id, decision)} onRefresh={() => void load("dashboard")} />}
       {activeView === "equipment" && <EquipmentView equipment={equipment} categories={equipmentCategories} filter={equipmentFilter} canManage={canManageEquipment} canReserve={canReserve} onFilterChange={setEquipmentFilter} onLoad={applyEquipmentFilter} onReset={resetEquipmentFilter} onCreate={() => void openCreate("equipment")} onReserve={(item) => { setReservationForm({ ...emptyReservationForm, equipmentId: String(item.id) }); void openCreate("reservation"); }} onReport={(item) => { setWorkorderForm({ ...emptyWorkorderForm, equipmentId: String(item.id) }); void openCreate("workorder"); }} onRetire={(item) => void mutate(`/api/equipment/${item.id}/retire`, { method: "PATCH" }, `设备 ${item.code} 已退役`)} onRestore={(item) => void mutate(`/api/equipment/${item.id}/restore`, { method: "PATCH" }, `设备 ${item.code} 已恢复`)} />}
       {activeView === "reservations" && <ReservationsView user={user} reservations={reservations} scheduleReservations={scheduleReservations} equipment={reservationEquipment} filter={reservationFilter} canApprove={canApprove} busy={busy} loading={pageLoading} onFilterChange={setReservationFilter} onLoad={searchReservations} onPage={goToReservationPage} onCreate={() => void openCreate("reservation")} onDecide={(id, decision) => void decideReservation(id, decision)} onPay={(id) => void openOrder(id, "pay")} onCancel={(item) => item.status === "PAID" ? void openOrder(item.id, "refund") : void cancelReservation(item.id)} onComplete={(id) => void mutate(`/api/reservations/${id}/complete`, { method: "PATCH" }, "预约已完成")} />}
       {activeView === "workorders" && <WorkOrdersView user={user} workorders={workorders} equipment={workorderEquipment} technicians={technicians} filter={workorderFilter} canAssign={canAssignWorkOrders} canClaim={canClaimWorkOrders} canProcess={canProcessWorkOrders} loading={pageLoading} onFilterChange={setWorkorderFilter} onLoad={searchWorkorders} onPage={goToWorkorderPage} onCreate={() => void openCreate("workorder")} onTransition={transitionWorkorder} onClaim={(item) => void mutate(`/api/work-orders/${item.id}/claim`, { method: "PATCH" }, "接单成功")} />}

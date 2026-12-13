@@ -366,8 +366,8 @@ test("notify clears previous timer and reservation submit rejects reversed time 
   assert.ok(clearedTimers.length > beforeSecond, "subsequent toast must clear previous timer");
 });
 
-test("dashboard pure helpers compute sparkline, ring segments, slices, and reservation windows", () => {
-  const { buildSparkline, buildEquipmentRing, deriveDashboardSlices, dayTitle, trendChangeText } = loadComponent("lib/dashboard.ts");
+test("dashboard pure helpers compute sparkline, ring segments, student reservation counts, and reservation windows", () => {
+  const { buildSparkline, buildEquipmentRing, studentReservationCounts, dayTitle, trendChangeText } = loadComponent("lib/dashboard.ts");
   const { parseReservationWindow } = loadComponent("lib/forms.ts");
 
   assert.equal(dayTitle("2026-10-17"), "10月17日");
@@ -395,19 +395,9 @@ test("dashboard pure helpers compute sparkline, ring segments, slices, and reser
   assert.equal(ring.total, 10);
   assert.deepEqual(ring.segments.map((s) => s.percent), [50, 20, 20, 10]);
 
-  const slices = deriveDashboardSlices(
-    [
-      { id: 1, equipmentId: 1, requesterId: 1, requesterName: "A", purpose: "p", startTime: new Date(2026, 9, 20, 14).toISOString(), endTime: new Date(2026, 9, 20, 15).toISOString(), status: "APPROVED", createdAt: "", expiresAt: "", paymentDeadline: null },
-      { id: 2, equipmentId: 1, requesterId: 1, requesterName: "A", purpose: "p", startTime: new Date(2026, 9, 20, 10).toISOString(), endTime: new Date(2026, 9, 20, 11).toISOString(), status: "PENDING", createdAt: "", expiresAt: "", paymentDeadline: null },
-    ],
-    [
-      { id: 1, equipmentId: 1, equipmentStatus: "AVAILABLE", reporterId: 1, reporterName: "A", title: "t", description: "d", category: "FAULT", priority: "URGENT", status: "SUBMITTED", assigneeId: null, createdAt: "", updatedAt: "", resolvedAt: null },
-      { id: 2, equipmentId: 1, equipmentStatus: "RETIRED", reporterId: 1, reporterName: "A", title: "t", description: "d", category: "FAULT", priority: "LOW", status: "SUBMITTED", assigneeId: null, createdAt: "", updatedAt: "", resolvedAt: null },
-    ],
-  );
-  assert.deepEqual(slices.upcomingSchedule.map((r) => r.id), [2, 1]);
-  assert.deepEqual(slices.claimPool.map((w) => w.id), [1]);
-  assert.deepEqual(slices.urgentOrders.map((w) => w.id), [1]);
+  assert.deepEqual(studentReservationCounts([
+    { status: "APPROVED" }, { status: "PENDING" }, { status: "REFUNDING" },
+  ]), { pending: 1, active: 2 });
 
   assert.equal(parseReservationWindow("bad", "2026-10-20T10:00").ok, false);
   assert.equal(parseReservationWindow(toLocalInputValue(new Date(2026, 9, 20, 11, 0)), toLocalInputValue(new Date(2026, 9, 20, 10, 0))).ok, false);

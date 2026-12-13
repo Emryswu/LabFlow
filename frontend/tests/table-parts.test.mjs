@@ -510,6 +510,7 @@ for (const [view, rowSelector, rows] of [
           case "/api/users/technicians": return technicians;
           case "/api/reservations": return page(url.searchParams.has("from") ? [] : [reservation]);
           case "/api/work-orders": return page([order(1, "SUBMITTED")]);
+          case "/api/dashboard/queues": return { upcomingSchedule: [], claimPool: [], myInProgress: [], openOrders: [order(1, "SUBMITTED")] };
           case "/api/equipment": throw new Error("名录接口 500");
           default: throw new Error(`Unexpected API request: ${path}`);
         }

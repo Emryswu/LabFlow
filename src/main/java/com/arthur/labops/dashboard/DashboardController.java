@@ -19,6 +19,11 @@ public class DashboardController {
         return dashboardService.getStats();
     }
 
+    @GetMapping("/queues")
+    DashboardQueuesResponse getQueues() {
+        return dashboardService.getQueues();
+    }
+
     @GetMapping("/trends")
     DashboardTrendsResponse getTrends() {
         return dashboardService.getTrends();

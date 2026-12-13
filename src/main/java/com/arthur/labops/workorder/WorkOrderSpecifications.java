@@ -1,5 +1,7 @@
 package com.arthur.labops.workorder;
 
+import java.util.Set;
+
 import org.springframework.data.jpa.domain.Specification;
 
 import com.arthur.labops.equipment.EquipmentStatus;
@@ -17,11 +19,20 @@ public final class WorkOrderSpecifications {
                     builder.equal(root.get("status"), WorkOrderStatus.SUBMITTED),
                     builder.notEqual(root.get("equipment").get("status"), EquipmentStatus.RETIRED));
 
+    private static final Set<WorkOrderStatus> IN_PROGRESS = Set.of(
+            WorkOrderStatus.ASSIGNED, WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.RESOLVED);
+
     private WorkOrderSpecifications() {
     }
 
     public static Specification<FaultWorkOrder> claimable() {
         return FAULT.and(AVAILABLE_FOR_ASSIGNMENT);
+    }
+
+    public static Specification<FaultWorkOrder> inProgressForTechnician(Long technicianId) {
+        return FAULT.and((root, query, builder) -> builder.and(
+                builder.equal(root.get("assigneeId"), technicianId),
+                root.get("status").in(IN_PROGRESS)));
     }
 
     public static Specification<FaultWorkOrder> visibleToTechnician(Long technicianId) {

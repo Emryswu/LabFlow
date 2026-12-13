@@ -10,6 +10,9 @@ import java.util.Set;
 
 import jakarta.persistence.criteria.Predicate;
 
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,6 +20,7 @@ import com.arthur.labops.equipment.EquipmentRepository;
 import com.arthur.labops.equipment.EquipmentStatus;
 import com.arthur.labops.reservation.Reservation;
 import com.arthur.labops.reservation.ReservationRepository;
+import com.arthur.labops.reservation.ReservationResponse;
 import com.arthur.labops.reservation.ReservationStatus;
 import com.arthur.labops.reservation.ReservationStatuses;
 import com.arthur.labops.user.CurrentUserService;
@@ -28,6 +32,7 @@ import com.arthur.labops.workorder.FaultWorkOrder;
 import com.arthur.labops.workorder.FaultWorkOrderRepository;
 import com.arthur.labops.workorder.WorkOrderCategory;
 import com.arthur.labops.workorder.WorkOrderPriority;
+import com.arthur.labops.workorder.WorkOrderResponse;
 import com.arthur.labops.workorder.WorkOrderSpecifications;
 import com.arthur.labops.workorder.WorkOrderStatus;
 
@@ -36,6 +41,11 @@ public class DashboardService {
 
     /** 两周：本周和上周对比，用于卡片上的周环比。 */
     public static final int TREND_DAYS = 14;
+
+    private static final PageRequest UPCOMING_PREVIEW =
+            PageRequest.of(0, 4, Sort.by("startTime", "id"));
+    private static final PageRequest WORK_ORDER_PREVIEW =
+            PageRequest.of(0, 3, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
 
     private final PlatformUserRepository userRepository;
     private final EquipmentRepository equipmentRepository;
@@ -66,8 +76,6 @@ public class DashboardService {
         Instant dayStart = today.atStartOfDay(zone).toInstant();
         Instant dayEnd = today.plusDays(1).atStartOfDay(zone).toInstant();
         Set<WorkOrderStatus> openStatuses = WorkOrderStatus.ACTIVE;
-        EnumSet<WorkOrderStatus> inProgressStatuses = EnumSet.of(
-                WorkOrderStatus.ASSIGNED, WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.RESOLVED);
         EnumSet<WorkOrderPriority> highPriorities = EnumSet.of(
                 WorkOrderPriority.URGENT, WorkOrderPriority.HIGH);
         return new DashboardStatsResponse(
@@ -92,11 +100,34 @@ public class DashboardService {
                         actor.getId(), ReservationStatuses.ACTIVE_BY_USER),
                 workOrderRepository.countByReporterIdAndCategory(actor.getId(), WorkOrderCategory.FAULT),
                 workOrderRepository.count(WorkOrderSpecifications.claimable()),
-                workOrderRepository.countByAssigneeIdAndCategoryAndStatusIn(
-                        actor.getId(), WorkOrderCategory.FAULT, inProgressStatuses),
+                workOrderRepository.count(WorkOrderSpecifications.inProgressForTechnician(actor.getId())),
                 workOrderRepository.count(WorkOrderSpecifications.visibleToTechnician(actor.getId())
                         .and((root, query, builder) -> builder.and(
                                 root.get("status").in(openStatuses), root.get("priority").in(highPriorities)))));
+    }
+
+    /** 工作队列先按当前角色和业务状态筛选，再取预览；近期活动的取样不参与。 */
+    @Transactional(readOnly = true)
+    public DashboardQueuesResponse getQueues() {
+        PlatformUser actor = currentUserService.getRequiredUser();
+        return switch (actor.getRole()) {
+            case TEACHER -> new DashboardQueuesResponse(
+                    reservationRepository.findByStatusInAndEndTimeAfter(
+                            ReservationStatuses.ACTIVE_BY_USER, Instant.now(), UPCOMING_PREVIEW)
+                            .stream().map(ReservationResponse::from).toList(),
+                    List.of(), List.of(), List.of());
+            case TECHNICIAN -> new DashboardQueuesResponse(List.of(),
+                    workOrderPreview(WorkOrderSpecifications.claimable()),
+                    workOrderPreview(WorkOrderSpecifications.inProgressForTechnician(actor.getId())), List.of());
+            case ADMIN -> new DashboardQueuesResponse(List.of(), List.of(), List.of(),
+                    workOrderPreview((root, query, builder) -> root.get("status").in(WorkOrderStatus.ACTIVE)));
+            case STUDENT -> new DashboardQueuesResponse(List.of(), List.of(), List.of(), List.of());
+        };
+    }
+
+    private List<WorkOrderResponse> workOrderPreview(Specification<FaultWorkOrder> specification) {
+        return workOrderRepository.findAll(specification, WORK_ORDER_PREVIEW)
+                .stream().map(WorkOrderResponse::from).toList();
     }
 
     /**

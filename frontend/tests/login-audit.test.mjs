@@ -222,6 +222,7 @@ test("a slower response for an earlier audit page does not overwrite the latest 
     api: async (path) => {
       const url = new URL(path, "http://localhost/");
       if (url.pathname !== "/api/audit-logs") {
+        if (url.pathname === "/api/dashboard/queues") return { upcomingSchedule: [], claimPool: [], myInProgress: [], openOrders: [] };
         return url.pathname === "/api/users/technicians" ? [] : url.pathname === "/api/dashboard/trends" ? null : page([]);
       }
       const current = Number(url.searchParams.get("page"));
