@@ -277,7 +277,7 @@ public class ReservationService {
      * 所有者（或管理员）取消。当前状态下取消意味着什么由 {@link ReservationClosureService}
      * 决定，包括为 PAID 预约发起退款。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationResponse cancel(Long reservationId) {
         PlatformUser actor = currentUserService.getRequiredUser();
         Reservation reservation = lockEquipmentAndReservation(reservationId);
@@ -316,7 +316,7 @@ public class ReservationService {
     /**
      * 老师或管理员把已确认的预约标记为已使用。没人点完成的时段，结束后由补偿扫描完成。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationResponse complete(Long reservationId) {
         PlatformUser actor = currentUserService.getRequiredUser();
         ensureTeacherOrAdmin(actor);

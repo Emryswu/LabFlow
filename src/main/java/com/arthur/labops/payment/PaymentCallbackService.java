@@ -6,7 +6,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.arthur.labops.audit.AuditLogService;
 import com.arthur.labops.common.BusinessException;
@@ -41,7 +42,6 @@ public class PaymentCallbackService {
     private final PaymentDispatchService dispatchService;
     private final PaymentRequestRepository requestRepository;
     private final PaymentDiscrepancyTicketService ticketService;
-    private final TransactionTemplate transactionTemplate;
 
     public PaymentCallbackService(PaymentOrderRepository orderRepository,
                                   PaymentTransactionRepository transactionRepository,
@@ -52,8 +52,7 @@ public class PaymentCallbackService {
                                   ApplicationEventPublisher eventPublisher,
                                   PaymentDispatchService dispatchService,
                                   PaymentRequestRepository requestRepository,
-                                  PaymentDiscrepancyTicketService ticketService,
-                                  TransactionTemplate transactionTemplate) {
+                                  PaymentDiscrepancyTicketService ticketService) {
         this.orderRepository = orderRepository;
         this.transactionRepository = transactionRepository;
         this.reservationRepository = reservationRepository;
@@ -64,9 +63,9 @@ public class PaymentCallbackService {
         this.dispatchService = dispatchService;
         this.requestRepository = requestRepository;
         this.ticketService = ticketService;
-        this.transactionTemplate = transactionTemplate;
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PaymentCallbackResult handle(PaymentCallbackRequest request) {
         // 加锁前只读取不会变的路由字段。如果在这里加载 PaymentOrder 实体，并发回调
         // 持有这行时，持久化上下文里会留下一个旧版本；之后的 FOR UPDATE 会直接返回
@@ -74,7 +73,7 @@ public class PaymentCallbackService {
         PaymentOrderRepository.Routing routing = orderRepository.findRoutingByOrderNo(request.orderNo())
                 .orElseThrow(() -> BusinessException.notFound("PAYMENT_ORDER_NOT_FOUND", "支付订单不存在"));
 
-        return transactionTemplate.execute(status -> handleInTransaction(request, routing));
+        return handleInTransaction(request, routing);
     }
 
     private PaymentCallbackResult handleInTransaction(PaymentCallbackRequest request,

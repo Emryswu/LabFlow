@@ -143,7 +143,7 @@ public class WorkOrderService {
      * 技术员认领一张 SUBMITTED 状态的故障工单。行锁保证它是原子的：两个技术员同时认领时，
      * 后到的会收到 409。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public WorkOrderResponse claim(Long id) {
         PlatformUser actor = requireClaimingTechnician();
         LockedWorkOrder locked = lockEquipmentAndWorkOrder(id);
@@ -178,7 +178,7 @@ public class WorkOrderService {
 
     // ---------------------------------------------------------------- 推进流程
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public WorkOrderResponse transition(Long id, TransitionWorkOrderRequest request) {
         PlatformUser actor = currentUserService.getRequiredUser();
         LockedWorkOrder locked = lockEquipmentAndWorkOrder(id);

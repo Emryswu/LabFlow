@@ -3,6 +3,7 @@ package com.arthur.labops.equipment;
 import java.time.Instant;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.arthur.labops.reservation.ReservationRepository;
@@ -30,7 +31,7 @@ public class EquipmentStatusService {
         this.reservationRepository = reservationRepository;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void sync(Long equipmentId) {
         Equipment equipment = equipmentRepository.findByIdForUpdate(equipmentId).orElse(null);
         if (equipment == null || equipment.getStatus() == EquipmentStatus.RETIRED) {
