@@ -13,7 +13,7 @@ import { WorkOrdersView } from "./components/views/WorkOrdersView";
 import { api, clearAuthSession, clearLegacyAuthStorage, loginRequest, logoutRequest, refreshSession, setAuthSession, subscribeSession } from "./lib/api";
 import { emptyEquipmentFilter, emptyEquipmentForm, emptyReservationForm, emptyWorkorderForm, parseReservationWindow } from "./lib/forms";
 import { errorMessage } from "./lib/labels";
-import { EQUIPMENT_LOOKUP, fetchAuditPage, fetchEquipmentBundle, fetchReservationBundle, LOOKUP_FAILED, settle } from "./lib/queries";
+import { EQUIPMENT_LOOKUP, fetchAuditPage, fetchEquipmentBundle, fetchEquipmentPicker, fetchStatusPage, type ListQuery, loadSchedule, LOOKUP_FAILED, settle } from "./lib/queries";
 import { isViewAllowed } from "./lib/roles";
 import type { AuditLog, Equipment, EquipmentFilter, EquipmentForm, ModalKind, PageData, PaymentOrder, Reservation, ReservationForm, Stats, Technician, Trends, UserProfile, View, WorkOrder, WorkOrderForm, WorkOrderStatus } from "./lib/types";
 import { useToast } from "./lib/useToast";
@@ -22,6 +22,7 @@ export default function Home() {
   const [accessToken, setAccessToken] = useState("");
   const [user, setUser] = useState<UserProfile | null>(null);
   const [view, setView] = useState<View>("dashboard");
+  const visibleView = useRef<View>("dashboard");
   const [busy, setBusy] = useState(false);
   const [pageLoading, setPageLoading] = useState(false);
   const { toast, notify, clearToast } = useToast();
@@ -31,9 +32,15 @@ export default function Home() {
   const [trends, setTrends] = useState<Trends | null>(null);
   const [equipment, setEquipment] = useState<PageData<Equipment> | null>(null);
   const [dashboardEquipment, setDashboardEquipment] = useState<PageData<Equipment> | null>(null);
+  const [reservationEquipment, setReservationEquipment] = useState<PageData<Equipment> | null>(null);
+  const [workorderEquipment, setWorkorderEquipment] = useState<PageData<Equipment> | null>(null);
+  const [equipmentPicker, setEquipmentPicker] = useState<Equipment[]>([]);
   // Category filter options, loaded apart from the filtered, paged list so neither can hide one.
   const [equipmentCategories, setEquipmentCategories] = useState<string[] | null>(null);
   const [reservations, setReservations] = useState<PageData<Reservation> | null>(null);
+  const [dashboardReservations, setDashboardReservations] = useState<PageData<Reservation> | null>(null);
+  const [pendingApprovals, setPendingApprovals] = useState<PageData<Reservation> | null>(null);
+  const [dashboardWorkorders, setDashboardWorkorders] = useState<PageData<WorkOrder> | null>(null);
   const [scheduleReservations, setScheduleReservations] = useState<Reservation[] | null>(null);
   const [workorders, setWorkorders] = useState<PageData<WorkOrder> | null>(null);
   const [auditLogs, setAuditLogs] = useState<PageData<AuditLog> | null>(null);
@@ -52,6 +59,12 @@ export default function Home() {
   const appliedEquipmentFilter = useRef(equipmentFilter);
   // Paging keeps the filter that was last applied, not edits that have not been searched yet.
   const appliedAuditQuery = useRef({ filter: emptyAuditFilter, page: 0 });
+  const appliedReservationQuery = useRef<ListQuery>({ status: "", page: 0 });
+  const appliedWorkorderQuery = useRef<ListQuery>({ status: "", page: 0 });
+  const pageRequest = useRef<AbortController | null>(null);
+  const weekRequest = useRef<AbortController | null>(null);
+  const nameRequests = useRef(new Map<View, AbortController>());
+  const pickerRequest = useRef<AbortController | null>(null);
   const auditRequestSequence = useRef(0);
   const equipmentRequestSequence = useRef(0);
   const trendsRequestSequence = useRef(0);
@@ -59,6 +72,13 @@ export default function Home() {
   const sessionPrincipal = useRef("");
   const activeSessionRequests = useRef(new Set<AbortController>());
   const activeView = useMemo<View>(() => user && isViewAllowed(user.role, view) ? view : "dashboard", [user, view]);
+  const canApprove = user?.role === "ADMIN" || user?.role === "TEACHER";
+
+  function navigate(next: View) {
+    if (visibleView.current !== next) pickerRequest.current?.abort();
+    visibleView.current = next;
+    setView(next);
+  }
 
   const beginSessionRequest = useCallback(() => {
     const generation = sessionGeneration.current;
@@ -82,10 +102,22 @@ export default function Home() {
     appliedEquipmentFilter.current = emptyEquipmentFilter;
     auditRequestSequence.current += 1;
     appliedAuditQuery.current = { filter: emptyAuditFilter, page: 0 };
+    appliedReservationQuery.current = { status: "", page: 0 };
+    appliedWorkorderQuery.current = { status: "", page: 0 };
+    pageRequest.current = null;
+    weekRequest.current = null;
+    nameRequests.current.clear();
+    pickerRequest.current = null;
     setStats(null);
     setTrends(null);
     setEquipment(null);
     setDashboardEquipment(null);
+    setReservationEquipment(null);
+    setWorkorderEquipment(null);
+    setEquipmentPicker([]);
+    setDashboardReservations(null);
+    setPendingApprovals(null);
+    setDashboardWorkorders(null);
     setEquipmentCategories(null);
     setReservations(null);
     setScheduleReservations(null);
@@ -117,10 +149,47 @@ export default function Home() {
     }
   }, [beginSessionRequest]);
 
-  const load = useCallback(async (target: View, token = accessToken) => {
+  const refreshWeek = useCallback(async (token: string) => {
+    weekRequest.current?.abort();
+    const req = beginSessionRequest();
+    weekRequest.current = req.controller;
+    try {
+      const data = await loadSchedule(token, req.controller.signal);
+      if (req.isCurrent()) setScheduleReservations(data);
+    } catch (error) {
+      if (req.isCurrent()) notify(errorMessage(error, "排期加载失败"), true);
+    } finally {
+      req.finish();
+      if (weekRequest.current === req.controller) weekRequest.current = null;
+    }
+  }, [beginSessionRequest, notify]);
+
+  const refreshNames = useCallback(async (target: "reservations" | "workorders", token: string) => {
+    const requests = nameRequests.current;
+    requests.get(target)?.abort();
+    const req = beginSessionRequest();
+    requests.set(target, req.controller);
+    try {
+      const result = await settle(api<PageData<Equipment>>(EQUIPMENT_LOOKUP, token, { signal: req.controller.signal }));
+      if (!req.isCurrent()) return;
+      if (result.ok) {
+        if (target === "reservations") setReservationEquipment(result.data);
+        else setWorkorderEquipment(result.data);
+      } else {
+        notify(LOOKUP_FAILED, true);
+      }
+    } finally {
+      req.finish();
+      if (requests.get(target) === req.controller) requests.delete(target);
+    }
+  }, [beginSessionRequest, notify]);
+
+  const load = useCallback(async (target: View, token = accessToken, includeRelated = true) => {
     if (!token) return;
     const generation = sessionGeneration.current;
+    pageRequest.current?.abort();
     const controller = new AbortController();
+    pageRequest.current = controller;
     activeSessionRequests.current.add(controller);
     const isCurrentSessionRequest = () =>
       generation === sessionGeneration.current && !controller.signal.aborted;
@@ -140,6 +209,9 @@ export default function Home() {
         void loadTrends(token);
         // Only used to show equipment names and category icons next to reservations / work orders.
         const lookup = settle(api<PageData<Equipment>>(EQUIPMENT_LOOKUP, token, { signal: controller.signal }));
+        const approvals = canApprove
+          ? api<PageData<Reservation>>("/api/reservations?status=PENDING&size=3&sort=startTime,asc&sort=id,asc", token, { signal: controller.signal }).catch(() => null)
+          : Promise.resolve(null);
         const [statsData, reservationData, workorderData] = await Promise.all([
           api<Stats>("/api/dashboard/stats", token, { signal: controller.signal }),
           api<PageData<Reservation>>("/api/reservations?size=12&sort=createdAt,desc", token, { signal: controller.signal }),
@@ -147,9 +219,12 @@ export default function Home() {
         ]);
         if (!isCurrentSessionRequest()) return;
         setStats(statsData);
-        setReservations(reservationData);
-        setWorkorders(workorderData);
-        await applyLookup(lookup, setDashboardEquipment);
+        setDashboardReservations(reservationData);
+        setDashboardWorkorders(workorderData);
+        await Promise.all([
+          applyLookup(lookup, setDashboardEquipment),
+          approvals.then((data) => { if (isCurrentSessionRequest()) setPendingApprovals(data); }),
+        ]);
       } else if (target === "equipment") {
         const requestSequence = ++equipmentRequestSequence.current;
         const filter = appliedEquipmentFilter.current;
@@ -159,20 +234,22 @@ export default function Home() {
           setEquipmentCategories(categories);
         }
       } else if (target === "reservations") {
-        const lookup = settle(api<PageData<Equipment>>(EQUIPMENT_LOOKUP, token, { signal: controller.signal }));
-        const [reservationData, scheduleData] = await fetchReservationBundle(token, reservationFilter, controller.signal);
+        if (includeRelated) {
+          void refreshWeek(token);
+          void refreshNames(target, token);
+        }
+        const query = appliedReservationQuery.current;
+        const reservationData = await fetchStatusPage<Reservation>("/api/reservations", token, query, controller.signal);
         if (!isCurrentSessionRequest()) return;
         setReservations(reservationData);
-        setScheduleReservations(scheduleData);
-        await applyLookup(lookup, setEquipment);
+        appliedReservationQuery.current = { ...query, page: reservationData.page };
       } else if (target === "workorders") {
-        const query = new URLSearchParams({ size: "30", sort: "createdAt,desc" });
-        if (workorderFilter) query.set("status", workorderFilter);
-        // Name lookup for the device column; the equipment page's list is filtered, so it is not reused.
-        const lookup = settle(api<PageData<Equipment>>(EQUIPMENT_LOOKUP, token, { signal: controller.signal }));
-        const workorderData = await api<PageData<WorkOrder>>(`/api/work-orders?${query}`, token, { signal: controller.signal });
-        if (isCurrentSessionRequest()) setWorkorders(workorderData);
-        await applyLookup(lookup, setDashboardEquipment);
+        if (includeRelated) void refreshNames(target, token);
+        const query = appliedWorkorderQuery.current;
+        const workorderData = await fetchStatusPage<WorkOrder>("/api/work-orders", token, query, controller.signal);
+        if (!isCurrentSessionRequest()) return;
+        setWorkorders(workorderData);
+        appliedWorkorderQuery.current = { ...query, page: workorderData.page };
       } else if (target === "audit") {
         const requestSequence = ++auditRequestSequence.current;
         const { filter, page } = appliedAuditQuery.current;
@@ -185,8 +262,9 @@ export default function Home() {
     } finally {
       activeSessionRequests.current.delete(controller);
       if (isCurrentSessionRequest()) setPageLoading(false);
+      if (pageRequest.current === controller) pageRequest.current = null;
     }
-  }, [accessToken, reservationFilter, workorderFilter, notify, loadTrends]);
+  }, [accessToken, canApprove, notify, loadTrends, refreshWeek, refreshNames]);
 
   // Keep React accessToken in sync when api() silently refreshes the HttpOnly-cookie session.
   // This is the single place that resets user-scoped state on logout or a principal change.
@@ -219,14 +297,16 @@ export default function Home() {
 
   useEffect(() => {
     if (!user || !accessToken) return;
-    const loadTimer = window.setTimeout(() => void load(activeView, accessToken), 0);
+    const loadTimer = window.setTimeout(() => {
+      visibleView.current = activeView;
+      void load(activeView, accessToken);
+    }, 0);
     return () => window.clearTimeout(loadTimer);
   }, [user, accessToken, activeView, load]);
 
   const canManageEquipment = user?.role === "ADMIN" || user?.role === "TEACHER";
   // Mirrors SecurityConfig: POST /api/reservations is open to students, teachers and admins.
   const canReserve = user?.role === "STUDENT" || user?.role === "TEACHER" || user?.role === "ADMIN";
-  const canApprove = user?.role === "ADMIN" || user?.role === "TEACHER";
   const canAssignWorkOrders = user?.role === "ADMIN";
   const canClaimWorkOrders = user?.role === "TECHNICIAN";
   const canProcessWorkOrders = user?.role === "ADMIN" || user?.role === "TECHNICIAN";
@@ -248,7 +328,7 @@ export default function Home() {
       setAuthSession(result);
       setAccessToken(result.accessToken);
       setUser(result.user);
-      setView("dashboard");
+      navigate("dashboard");
     } catch (error) {
       notify(errorMessage(error, "登录失败"), true);
     } finally {
@@ -272,7 +352,7 @@ export default function Home() {
       if (!req.isCurrent()) return false;
       notify(typeof success === "function" ? success(result) : success);
       setModal(null);
-      await load(activeView);
+      await load(visibleView.current);
       return req.isCurrent();
     } catch (error) {
       if (req.isCurrent()) notify(errorMessage(error, "操作失败"), true);
@@ -348,20 +428,49 @@ export default function Home() {
   };
 
   async function openCreate(kind: ModalKind) {
-    if ((kind === "reservation" || kind === "workorder") && (!equipment || !equipment.content.length)) {
+    pickerRequest.current?.abort();
+    if (kind !== "equipment") {
       const req = beginSessionRequest();
+      pickerRequest.current = req.controller;
       try {
-        const list = await api<PageData<Equipment>>("/api/equipment?size=100", accessToken, { signal: req.controller.signal });
+        const list = await fetchEquipmentPicker(accessToken, req.controller.signal);
         if (!req.isCurrent()) return;
-        setEquipment(list);
+        setEquipmentPicker(list);
       } catch (error) {
         if (req.isCurrent()) notify(errorMessage(error, "设备加载失败"), true);
         return;
       } finally {
         req.finish();
+        if (pickerRequest.current === req.controller) pickerRequest.current = null;
       }
     }
     setModal(kind);
+  }
+
+  function openApprovals() {
+    setReservationFilter("PENDING");
+    appliedReservationQuery.current = { status: "PENDING", page: 0 };
+    navigate("reservations");
+  }
+
+  function searchReservations() {
+    appliedReservationQuery.current = { status: reservationFilter, page: 0 };
+    void load("reservations", accessToken, false);
+  }
+
+  function searchWorkorders() {
+    appliedWorkorderQuery.current = { status: workorderFilter, page: 0 };
+    void load("workorders", accessToken, false);
+  }
+
+  function goToReservationPage(page: number) {
+    appliedReservationQuery.current = { ...appliedReservationQuery.current, page };
+    void load("reservations", accessToken, false);
+  }
+
+  function goToWorkorderPage(page: number) {
+    appliedWorkorderQuery.current = { ...appliedWorkorderQuery.current, page };
+    void load("workorders", accessToken, false);
   }
 
   function applyEquipmentFilter() {
@@ -382,18 +491,18 @@ export default function Home() {
   if (!user) return <LoginView login={login} busy={busy} toast={toast} onLoginChange={setLogin} onSubmit={submitLogin} onDemo={(username, password) => setLogin({ username, password })} />;
 
   return <main className="app-shell">
-    <AppHeader user={user} view={activeView} onViewChange={setView} onLogout={logout} />
+    <AppHeader user={user} view={activeView} onViewChange={navigate} onLogout={logout} />
     <section className="workspace">
       {/* The dashboard and audit heroes carry their own titles. */}
       {activeView !== "dashboard" && activeView !== "audit" && <WorkspaceHeader user={user} view={activeView} onRefresh={() => void load(activeView)} />}
       {pageLoading && <div className="loading-bar"><span></span></div>}
-      {activeView === "dashboard" && <DashboardView user={user} stats={stats} trends={trends} reservations={reservations} workorders={workorders} equipment={dashboardEquipment} busy={busy} canApprove={canApprove} onViewChange={setView} onOpenCreate={(kind) => void openCreate(kind)} onDecide={(id, decision) => void decideReservation(id, decision)} onRefresh={() => void load("dashboard")} />}
+      {activeView === "dashboard" && <DashboardView user={user} stats={stats} trends={trends} reservations={dashboardReservations} pendingApprovals={pendingApprovals} workorders={dashboardWorkorders} equipment={dashboardEquipment} busy={busy} canApprove={canApprove} onViewChange={navigate} onOpenApprovals={openApprovals} onOpenCreate={(kind) => void openCreate(kind)} onDecide={(id, decision) => void decideReservation(id, decision)} onRefresh={() => void load("dashboard")} />}
       {activeView === "equipment" && <EquipmentView equipment={equipment} categories={equipmentCategories} filter={equipmentFilter} canManage={canManageEquipment} canReserve={canReserve} onFilterChange={setEquipmentFilter} onLoad={applyEquipmentFilter} onReset={resetEquipmentFilter} onCreate={() => void openCreate("equipment")} onReserve={(item) => { setReservationForm({ ...emptyReservationForm, equipmentId: String(item.id) }); void openCreate("reservation"); }} onReport={(item) => { setWorkorderForm({ ...emptyWorkorderForm, equipmentId: String(item.id) }); void openCreate("workorder"); }} onRetire={(item) => void mutate(`/api/equipment/${item.id}/retire`, { method: "PATCH" }, `设备 ${item.code} 已退役`)} onRestore={(item) => void mutate(`/api/equipment/${item.id}/restore`, { method: "PATCH" }, `设备 ${item.code} 已恢复`)} />}
-      {activeView === "reservations" && <ReservationsView user={user} reservations={reservations} scheduleReservations={scheduleReservations} equipment={equipment} filter={reservationFilter} canApprove={canApprove} busy={busy} onFilterChange={setReservationFilter} onLoad={() => void load("reservations")} onCreate={() => void openCreate("reservation")} onDecide={(id, decision) => void decideReservation(id, decision)} onPay={(id) => void openOrder(id, "pay")} onCancel={(item) => item.status === "PAID" ? void openOrder(item.id, "refund") : void cancelReservation(item.id)} onComplete={(id) => void mutate(`/api/reservations/${id}/complete`, { method: "PATCH" }, "预约已完成")} />}
-      {activeView === "workorders" && <WorkOrdersView user={user} workorders={workorders} equipment={dashboardEquipment} technicians={technicians} filter={workorderFilter} canAssign={canAssignWorkOrders} canClaim={canClaimWorkOrders} canProcess={canProcessWorkOrders} onFilterChange={setWorkorderFilter} onLoad={() => void load("workorders")} onCreate={() => void openCreate("workorder")} onTransition={transitionWorkorder} onClaim={(item) => void mutate(`/api/work-orders/${item.id}/claim`, { method: "PATCH" }, "接单成功")} />}
+      {activeView === "reservations" && <ReservationsView user={user} reservations={reservations} scheduleReservations={scheduleReservations} equipment={reservationEquipment} filter={reservationFilter} canApprove={canApprove} busy={busy} loading={pageLoading} onFilterChange={setReservationFilter} onLoad={searchReservations} onPage={goToReservationPage} onCreate={() => void openCreate("reservation")} onDecide={(id, decision) => void decideReservation(id, decision)} onPay={(id) => void openOrder(id, "pay")} onCancel={(item) => item.status === "PAID" ? void openOrder(item.id, "refund") : void cancelReservation(item.id)} onComplete={(id) => void mutate(`/api/reservations/${id}/complete`, { method: "PATCH" }, "预约已完成")} />}
+      {activeView === "workorders" && <WorkOrdersView user={user} workorders={workorders} equipment={workorderEquipment} technicians={technicians} filter={workorderFilter} canAssign={canAssignWorkOrders} canClaim={canClaimWorkOrders} canProcess={canProcessWorkOrders} loading={pageLoading} onFilterChange={setWorkorderFilter} onLoad={searchWorkorders} onPage={goToWorkorderPage} onCreate={() => void openCreate("workorder")} onTransition={transitionWorkorder} onClaim={(item) => void mutate(`/api/work-orders/${item.id}/claim`, { method: "PATCH" }, "接单成功")} />}
       {activeView === "audit" && <AuditView auditLogs={auditLogs} filter={auditFilter} onFilterChange={setAuditFilter} onSearch={applyAuditFilter} onReset={resetAuditFilter} onPage={goToAuditPage} />}
     </section>
-    <ActionModals modal={modal} busy={busy} equipment={equipment} equipmentForm={equipmentForm} reservationForm={reservationForm} workorderForm={workorderForm} onClose={() => setModal(null)} onEquipmentChange={setEquipmentForm} onReservationChange={setReservationForm} onWorkorderChange={setWorkorderForm} onSubmitEquipment={submitEquipment} onSubmitReservation={submitReservation} onSubmitWorkorder={submitWorkorder} />
+    <ActionModals modal={modal} role={user.role} busy={busy} equipment={equipmentPicker} equipmentForm={equipmentForm} reservationForm={reservationForm} workorderForm={workorderForm} onClose={() => setModal(null)} onEquipmentChange={setEquipmentForm} onReservationChange={setReservationForm} onWorkorderChange={setWorkorderForm} onSubmitEquipment={submitEquipment} onSubmitReservation={submitReservation} onSubmitWorkorder={submitWorkorder} />
     <PaymentOrderModal dialog={orderDialog} busy={busy} onClose={() => setOrderDialog(null)} onPay={(order) => void payOrder(order)} onConfirmCancel={(id) => void cancelReservation(id)} />
     <Toast toast={toast} />
   </main>;

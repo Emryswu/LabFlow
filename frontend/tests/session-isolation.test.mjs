@@ -19,6 +19,12 @@ test("session changes abort requests and clear every role-scoped dataset", async
     "setStats(null)",
     "setTrends(null)",
     "setEquipment(null)",
+    "setReservationEquipment(null)",
+    "setWorkorderEquipment(null)",
+    "setEquipmentPicker([])",
+    "setDashboardReservations(null)",
+    "setPendingApprovals(null)",
+    "setDashboardWorkorders(null)",
     "setDashboardEquipment(null)",
     "setEquipmentCategories(null)",
     "setReservations(null)",
@@ -37,7 +43,7 @@ test("session changes abort requests and clear every role-scoped dataset", async
 test("late page responses are gated by the current session generation", async () => {
   const source = await pageSource();
   const loadBlock = source.match(
-    /const load = useCallback\(async[\s\S]*?\n  \}, \[accessToken, reservationFilter, workorderFilter, notify, loadTrends\]\);/,
+    /const load = useCallback\(async[\s\S]*?\n  \}, \[accessToken, canApprove, notify, loadTrends, refreshWeek, refreshNames\]\);/,
   )?.[0];
 
   assert.ok(loadBlock, "load implementation not found");
@@ -46,7 +52,7 @@ test("late page responses are gated by the current session generation", async ()
   assert.match(loadBlock, /generation === sessionGeneration\.current && !controller\.signal\.aborted/);
   assert.match(loadBlock, /api<Stats>\([^\n]+signal: controller\.signal/);
   assert.match(loadBlock, /if \(!isCurrentSessionRequest\(\)\) return;[\s\S]*?setStats\(statsData\)/);
-  assert.match(loadBlock, /if \(isCurrentSessionRequest\(\)\) \{?\s*setWorkorders\(workorderData\)/);
+  assert.match(loadBlock, /if \(!isCurrentSessionRequest\(\)\) return;\s*setWorkorders\(workorderData\)/);
   assert.match(loadBlock, /if \(isCurrentSessionRequest\(\)(?: && [^)]+)?\) setAuditLogs\(auditData\)/);
 });
 

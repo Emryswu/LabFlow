@@ -28,15 +28,15 @@ test("equipment search stays manual and ignores stale responses", async () => {
 });
 
 test("reservation modal keeps IN_USE devices bookable for other slots", async () => {
-  const [modalSrc, labelsSrc, pageSrc] = await Promise.all([
+  const [modalSrc, labelsSrc, querySrc] = await Promise.all([
     readFile(new URL("../app/components/ActionModals.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/lib/labels.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/lib/queries.ts", import.meta.url), "utf8"),
   ]);
 
   assert.match(labelsSrc, /export function isReservableStatus/);
   assert.match(modalSrc, /isReservableStatus\(item\.status\)/);
   assert.doesNotMatch(modalSrc, /item\.status === "AVAILABLE"/);
-  assert.match(pageSrc, /\/api\/equipment\?size=100"/);
-  assert.doesNotMatch(pageSrc, /status=AVAILABLE/);
+  assert.match(querySrc, /function fetchEquipmentPicker/);
+  assert.doesNotMatch(querySrc, /status=AVAILABLE/);
 });

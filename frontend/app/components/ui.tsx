@@ -47,6 +47,21 @@ export function Modal({ title, subtitle, onClose, children }: { title: string; s
   </div>;
 }
 
+export function ListPager({ page, totalPages, totalElements, loading, onPage }: {
+  page: number;
+  totalPages: number;
+  totalElements: number;
+  loading: boolean;
+  onPage: (page: number) => void;
+}) {
+  if (totalPages <= 1) return null;
+  return <footer className="pager">
+    <small>共 {totalElements} 条 · 第 {page + 1} / {totalPages} 页</small>
+    <button type="button" className="ghost-button" data-action="prev-page" disabled={loading || page <= 0} onClick={() => onPage(page - 1)}>上一页</button>
+    <button type="button" className="ghost-button" data-action="next-page" disabled={loading || page + 1 >= totalPages} onClick={() => onPage(page + 1)}>下一页</button>
+  </footer>;
+}
+
 export function Empty({ text }: { text: string }) {
   return <div className="empty"><span><Icon name="inbox" size={22} /></span><p>{text}</p></div>;
 }

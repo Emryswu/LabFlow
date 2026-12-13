@@ -4,7 +4,7 @@ import { conflictSummary } from "../../lib/conflicts";
 import { formatClockMinutes, formatDate, indexById } from "../../lib/labels";
 import { buildWeekSchedule, type ScheduleBlock } from "../../lib/schedule";
 import type { Equipment, PageData, Reservation, UserProfile } from "../../lib/types";
-import { Empty } from "../ui";
+import { Empty, ListPager } from "../ui";
 import { Icon } from "../icons";
 
 /** Tall hours when the day is short; a full 24-hour day shrinks so the week stays on screen. */
@@ -54,7 +54,7 @@ function ReservationSchedule({ schedule, equipmentById, equipment, now }: {
       </div>
     </header>
     {week.blocks.length === 0
-      ? <Empty text={equipmentId ? "这台设备未来 7 天还没有预约" : "未来 7 天还没有预约"} />
+      ? <Empty text={schedule === null ? "排期尚未加载" : equipmentId ? "这台设备未来 7 天还没有预约" : "未来 7 天还没有预约"} />
       : <div className="schedule-scroll">
         <div className="week" style={{ ["--week-height" as string]: `${height}px`, ["--hour-px" as string]: `${hourPx}px` }}>
           <div className="week-corner" />
@@ -97,7 +97,7 @@ function ReservationSchedule({ schedule, equipmentById, equipment, now }: {
   </section>;
 }
 
-export function ReservationsView({ user, reservations, scheduleReservations, equipment, filter, canApprove, busy, onFilterChange, onLoad, onCreate, onDecide, onPay, onCancel, onComplete }: {
+export function ReservationsView({ user, reservations, scheduleReservations, equipment, filter, canApprove, busy, loading, onFilterChange, onLoad, onPage, onCreate, onDecide, onPay, onCancel, onComplete }: {
   user: UserProfile;
   reservations: PageData<Reservation> | null;
   scheduleReservations: Reservation[] | null;
@@ -105,8 +105,10 @@ export function ReservationsView({ user, reservations, scheduleReservations, equ
   filter: string;
   canApprove: boolean;
   busy: boolean;
+  loading: boolean;
   onFilterChange: (filter: string) => void;
   onLoad: () => void;
+  onPage: (page: number) => void;
   onCreate: () => void;
   onDecide: (id: number, decision: "APPROVED" | "REJECTED") => void;
   onPay: (id: number) => void;
@@ -119,10 +121,10 @@ export function ReservationsView({ user, reservations, scheduleReservations, equ
   const scheduleNow = useMinuteClock();
   return <div className="view-stack">
     <section className="toolbar">
-      <select value={filter} onChange={(e) => onFilterChange(e.target.value)}>
+      <select aria-label="预约状态" value={filter} onChange={(e) => onFilterChange(e.target.value)}>
         <option value="">全部状态</option><option value="PENDING">待审批</option><option value="APPROVED">已批准</option>
         <option value="AWAITING_PAYMENT">待支付</option><option value="PAID">已支付</option><option value="REFUNDING">退款中</option>
-        <option value="COMPLETED">已完成</option><option value="CANCELLED">已取消</option><option value="EXPIRED">已过期</option>
+        <option value="REJECTED">已拒绝</option><option value="COMPLETED">已完成</option><option value="CANCELLED">已取消</option><option value="EXPIRED">已过期</option>
       </select>
       <button className="secondary" onClick={onLoad}>筛选</button>
       <div className="spacer"></div>
@@ -171,6 +173,7 @@ export function ReservationsView({ user, reservations, scheduleReservations, equ
         })}</tbody>
       </table></div>}
       {!reservations?.content.length && <Empty text="没有符合条件的预约" />}
+      {reservations && <ListPager {...reservations} loading={loading} onPage={onPage} />}
     </section>
   </div>;
 }

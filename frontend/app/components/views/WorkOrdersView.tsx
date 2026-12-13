@@ -3,9 +3,9 @@ import { formatDate, indexById, statusLabels } from "../../lib/labels";
 import type { Equipment, PageData, Technician, UserProfile, WorkOrder, WorkOrderStatus } from "../../lib/types";
 import { Icon } from "../icons";
 import { EquipmentCell, menuEntries, MoreMenu, StateBadge } from "../table";
-import { Empty } from "../ui";
+import { Empty, ListPager } from "../ui";
 
-export function WorkOrdersView({ user, workorders, equipment, technicians, filter, canAssign, canClaim, canProcess, onFilterChange, onLoad, onCreate, onTransition, onClaim }: {
+export function WorkOrdersView({ user, workorders, equipment, technicians, filter, canAssign, canClaim, canProcess, loading, onFilterChange, onLoad, onPage, onCreate, onTransition, onClaim }: {
   user: UserProfile;
   workorders: PageData<WorkOrder> | null;
   /** Full, unfiltered name lookup; never the equipment page's filtered list. */
@@ -15,8 +15,10 @@ export function WorkOrdersView({ user, workorders, equipment, technicians, filte
   canAssign: boolean;
   canClaim: boolean;
   canProcess: boolean;
+  loading: boolean;
   onFilterChange: (filter: string) => void;
   onLoad: () => void;
+  onPage: (page: number) => void;
   onCreate: () => void;
   onTransition: (item: WorkOrder, targetStatus: WorkOrderStatus, assigneeId?: number) => void;
   onClaim: (item: WorkOrder) => void;
@@ -47,7 +49,7 @@ export function WorkOrdersView({ user, workorders, equipment, technicians, filte
 
   return <div className="view-stack">
     <section className="toolbar">
-      <select value={filter} onChange={(e) => onFilterChange(e.target.value)}>
+      <select aria-label="工单状态" value={filter} onChange={(e) => onFilterChange(e.target.value)}>
         <option value="">全部状态</option>
         {(canAssign || canClaim) && <option value="SUBMITTED">待派单</option>}
         <option value="ASSIGNED">已派单</option>
@@ -102,6 +104,7 @@ export function WorkOrdersView({ user, workorders, equipment, technicians, filte
           </tr>;
         })}</tbody>
       </table></div>}
+      {workorders && <ListPager {...workorders} loading={loading} onPage={onPage} />}
       {!workorders?.content.length && <Empty text={canAssign ? "没有符合条件的故障工单" : "暂无可接或分配给你的工单"} />}
     </section>
   </div>;

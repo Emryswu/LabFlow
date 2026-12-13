@@ -139,7 +139,7 @@ for (const [name, startTime, endTime, expected] of [
     const { DashboardView } = loadComponent("components/views/DashboardView.tsx");
     const pending = { ...reservation, startTime, endTime, conflictsWith: [{ id: 101, startTime, endTime, status: "APPROVED", requesterName: "占用人" }] };
     const html = renderToStaticMarkup(React.createElement(DashboardView, {
-      user, stats: null, reservations: page([pending]),
+      user, stats: null, reservations: page([pending]), pendingApprovals: page([pending]),
       workorders: page([]), equipment: page(equipment), busy: false, canApprove: true,
       onViewChange() {}, onOpenCreate() {}, onDecide() {}, onRefresh() {},
     }));
@@ -301,7 +301,7 @@ for (const scenario of ["approval", "newer refresh", "session change"]) {
           case "/api/reservations": return page([
             { ...reservation, status: decisionSucceeded ? "APPROVED" : "PENDING" },
             { ...reservation, id: 2 },
-          ]);
+          ].filter((row) => !url.searchParams.has("status") || row.status === url.searchParams.get("status")));
           case "/api/work-orders": return page([]);
           case "/api/equipment": return page(equipment);
           default: throw new Error(`Unexpected API request: ${path}`);
@@ -425,7 +425,7 @@ for (const failsLaterPage of [false, true]) {
           case "/api/work-orders": return page([]);
           case "/api/equipment": return page(equipment);
           case "/api/reservations": {
-            if (!url.searchParams.has("from")) return page([]);
+            if (!url.searchParams.has("from")) return page([reservation]);
             const index = Number(url.searchParams.get("page") ?? 0);
             requests.push({ query: url.searchParams, token, signal: options.signal });
             if (failsLaterPage && index === 1) throw new Error("排期第二页加载失败");
@@ -443,6 +443,7 @@ for (const failsLaterPage of [false, true]) {
     if (failsLaterPage) {
       assert.ok(container.textContent.includes("排期第二页加载失败"), "Must expose the error instead of silently using page one");
       assert.equal(container.querySelectorAll(".week-block").length, 0);
+      await waitFor(() => container.querySelector('[data-reservation-id="1"]'));
       return;
     }
     const select = container.querySelector('[aria-label="按设备筛选排期"]');
@@ -506,3 +507,164 @@ test("student and technician stat cards prefer backend stats over the 12-row sli
   assert.ok(techHtml.includes("我的处理中</small><strong>13<em>条</em></strong>"));
   assert.ok(techHtml.includes("紧急/高优</small><strong>14<em>条</em></strong>"));
 });
+
+
+async function mountWorkflow(t, account, api) {
+  const dom = new JSDOM("<div id='root'></div>", { url: "http://localhost/" });
+  const globals = { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true };
+  const saved = Object.fromEntries(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  for (const [key, value] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  }
+  const container = document.getElementById("root");
+  const root = createRoot(container);
+  t.after(async () => {
+    await act(async () => root.unmount());
+    dom.window.close();
+    for (const key of Object.keys(globals)) {
+      if (saved[key]) Object.defineProperty(globalThis, key, saved[key]);
+      else delete globalThis[key];
+    }
+  });
+  let listener;
+  const { default: Home } = loadComponent("page.tsx", {
+    subscribeSession: (next) => { listener = next; return () => {}; },
+    clearLegacyAuthStorage() {},
+    refreshSession: async () => listener({ accessToken: "test-token", user: account }),
+    api: (path, token, options) => api(new URL(path, "http://localhost"), token, options),
+  });
+  await act(async () => root.render(React.createElement(Home)));
+  const click = (selector) => act(async () => container.querySelector(selector).click());
+  const change = (selector, value) => act(async () => {
+    const select = container.querySelector(selector);
+    select.value = value;
+    select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+  return { container, click, change };
+}
+
+const fakePage = (rows, query) => {
+  const status = query.get("status");
+  const filtered = status ? rows.filter((row) => row.status === status) : rows;
+  const index = Number(query.get("page") ?? 0);
+  const size = Number(query.get("size") ?? 30);
+  return {
+    content: filtered.slice(index * size, (index + 1) * size), page: index, size,
+    totalElements: filtered.length, totalPages: Math.ceil(filtered.length / size),
+  };
+};
+
+test("a pending booking outside recent activity appears in the dashboard approval queue", async (t) => {
+  const newer = Array.from({ length: 12 }, (_, i) => ({ ...reservation, id: i + 2, status: "REJECTED" }));
+  const older = { ...reservation, purpose: "较早的待审批实验" };
+  const { container } = await mountWorkflow(t, user, async ({ pathname, searchParams }) => {
+    if (pathname === "/api/dashboard/stats") return { reservationsPending: 1 };
+    if (pathname === "/api/dashboard/trends") return null;
+    if (pathname === "/api/reservations") return fakePage([...newer, older], searchParams);
+    if (pathname === "/api/work-orders") return page([]);
+    if (pathname === "/api/equipment") return page(equipment);
+    throw new Error(pathname);
+  });
+  await waitFor(() => container.querySelector(".decision button"));
+  assert.ok(container.textContent.includes(older.purpose));
+  assert.ok(!container.textContent.includes("当前没有待审批预约"));
+  // Opening the card takes the teacher directly to the applied pending filter.
+  const quick = [...container.querySelectorAll(".quick-card")].find((node) => node.textContent.includes("去审批"));
+  await act(async () => quick.click());
+  await waitFor(() => container.querySelector('[data-reservation-id="1"]'));
+  assert.equal(container.querySelector('[aria-label="预约状态"]').value, "PENDING");
+  assert.equal(container.querySelectorAll('[data-reservation-id]').length, 1);
+});
+
+for (const [view, pathname, label, status, dataAttribute] of [
+  ["reservations", "/api/reservations", "预约状态", "PENDING", "data-reservation-id"],
+  ["workorders", "/api/work-orders", "工单状态", "ASSIGNED", "data-workorder-id"],
+]) {
+  test(`${view}: reach an older row and preserve the applied filter while paging`, async (t) => {
+    const records = Array.from({ length: 31 }, (_, i) => ({
+      ...reservation, id: 31 - i, status, category: "FAULT", priority: "LOW", equipmentStatus: "AVAILABLE",
+      title: "工单", description: "故障", reporterId: 2, reporterName: "学生", updatedAt: reservation.createdAt,
+    }));
+    const requests = [];
+    const { container, click, change } = await mountWorkflow(t, user, async ({ pathname: route, searchParams }) => {
+      if (route === "/api/dashboard/stats") return {};
+      if (route === "/api/dashboard/trends") return null;
+      if (route === "/api/equipment") return page(equipment);
+      if (route === pathname) {
+        requests.push(searchParams);
+        return fakePage(searchParams.has("from") ? [] : records, searchParams);
+      }
+      if (route === "/api/reservations" || route === "/api/work-orders") return page([]);
+      throw new Error(route);
+    });
+    await click(`[data-nav="${view}"]`);
+    await waitFor(() => container.querySelector('[data-action="next-page"]:enabled'));
+    const weekRequests = requests.filter((query) => query.has("from")).length;
+    requests.length = 0;
+    await change(`[aria-label="${label}"]`, status);
+    assert.equal(requests.length, 0, "Editing the dropdown must not apply the filter");
+    await click(".toolbar .secondary");
+    await waitFor(() => requests.length === 1 && container.querySelector('[data-action="next-page"]:enabled'));
+    await change(`[aria-label="${label}"]`, "");
+    await click('[data-action="next-page"]');
+    await waitFor(() => container.querySelector(`[${dataAttribute}="1"]`));
+    assert.equal(container.querySelectorAll(`[${dataAttribute}]`).length, 1);
+    assert.ok(container.textContent.includes("第 2 / 2 页"));
+    assert.deepEqual(requests.map((query) => [query.get("status"), query.get("page")]), [[status, "0"], [status, "1"]]);
+    if (view === "reservations") assert.equal(weekRequests, 1, "Only entry/refresh, not list filtering or paging, fetches the week");
+  });
+}
+
+test("the appointment picker ignores filters on the device page and includes later catalog pages", async (t) => {
+  const student = { ...user, role: "STUDENT" };
+  const late = { ...equipment[0], id: 101, name: "第二页的可预约设备", status: "IN_USE" };
+  const pickerPages = [];
+  const { container, click, change } = await mountWorkflow(t, student, async ({ pathname, searchParams }) => {
+    if (pathname === "/api/dashboard/stats") return {};
+    if (pathname === "/api/dashboard/trends") return null;
+    if (pathname === "/api/equipment/categories") return ["样品制备"];
+    if (pathname === "/api/reservations" || pathname === "/api/work-orders") return page([]);
+    if (pathname === "/api/equipment") {
+      if (searchParams.getAll("sort").includes("id,asc")) {
+        const index = Number(searchParams.get("page") ?? 0);
+        pickerPages.push(index);
+        return { ...page(index === 0 ? [equipment[1]] : [late]), page: index, totalPages: 2 };
+      }
+      return fakePage(equipment, searchParams);
+    }
+    throw new Error(pathname);
+  });
+  await click('[data-nav="equipment"]');
+  await waitFor(() => container.querySelectorAll(".equipment-table tbody tr").length === 2);
+  await change('[data-equipment-filter="status"]', "MAINTENANCE");
+  await click('[data-action="search"]');
+  await waitFor(() => container.querySelectorAll(".equipment-table tbody tr").length === 1);
+  await click('[data-nav="dashboard"]');
+  await click(".quick-card");
+  await waitFor(() => container.querySelector('[role="dialog"] select'));
+  assert.deepEqual(pickerPages, [0, 1]);
+  const select = container.querySelector('[role="dialog"] select');
+  assert.ok(select.textContent.includes(late.name));
+  assert.ok(!select.textContent.includes(equipment[1].name));
+});
+
+for (const [role, copy] of [
+  ["STUDENT", "取消你在此设备上还可取消的预约"],
+  ["TEACHER", "设备会进入维护，并取消此设备上所有还可取消的预约"],
+]) {
+  test(`${role} sees the effects of the fault report before submission`, async (t) => {
+    const { container, click } = await mountWorkflow(t, { ...user, role }, async ({ pathname }) => {
+      if (pathname === "/api/dashboard/stats") return {};
+      if (pathname === "/api/dashboard/trends") return null;
+      if (pathname === "/api/reservations" || pathname === "/api/work-orders") return page([]);
+      if (pathname === "/api/equipment") return page(equipment);
+      throw new Error(pathname);
+    });
+    await click('[data-nav="workorders"]');
+    await click(".toolbar .primary");
+    await waitFor(() => container.querySelector('[role="dialog"]'));
+    const dialog = container.querySelector('[role="dialog"]');
+    assert.ok(dialog.textContent.includes(copy));
+    assert.ok(dialog.textContent.includes("已支付预约的可退金额"));
+  });
+}
