@@ -17,12 +17,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+import com.arthur.labops.aicopilot.AiCopilotProperties;
 import com.arthur.labops.auth.JwtAuthenticationFilter;
 import com.arthur.labops.auth.JwtProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Configuration
-@EnableConfigurationProperties(JwtProperties.class)
+@EnableConfigurationProperties({JwtProperties.class, AiCopilotProperties.class})
 public class SecurityConfig {
 
     @Bean
@@ -55,6 +56,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/users/technicians").hasAnyRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/audit-logs/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/dashboard/**").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/ai-copilot/schedule/milp-optimize").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/ai-copilot/equipment/predictive-maintenance")
+                        .hasAnyRole("TEACHER", "TECHNICIAN", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/ai-copilot/workorders/*/triage")
+                        .hasAnyRole("TECHNICIAN", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/ai-copilot/reconciliation/diagnose").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .httpBasic(basic -> basic.disable())
                 .formLogin(form -> form.disable())

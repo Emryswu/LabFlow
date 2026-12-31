@@ -37,4 +37,7 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, Long
 
     @Query("select paymentOrder from PaymentOrder paymentOrder where paymentOrder.orderNo in :orderNos")
     List<PaymentOrder> findAllByOrderNoIn(@Param("orderNos") List<String> orderNos);
+
+    @Query("select paymentOrder from PaymentOrder paymentOrder where paymentOrder.reservationId in :reservationIds")
+    List<PaymentOrder> findAllByReservationIdIn(@Param("reservationIds") List<Long> reservationIds);
 }
